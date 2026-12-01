@@ -1,11 +1,15 @@
 # Campus Resource Booking
 
-The starter for [issue #2](https://github.com/Gvxng/AzureFinalProject/issues/2) runs MVC, WebAPI, and SQL Server together. The home page calls the API, which reports readiness when the database has no pending migrations and its resource category table contains data.
+Campus Resource Booking is a web application for reserving campus classrooms, study rooms, computer labs, and equipment such as projectors and audiovisual kits.
+
+Members will be able to browse the catalog, check availability, request a time, and track or cancel their own bookings. Admins will manage the catalog, approve or reject requests, and view bookings on a weekly calendar. The booking rules allow back-to-back reservations and prevent overlapping approved bookings for the same resource.
+
+The current build runs MVC, WebAPI, and SQL Server together. Its home page calls the API to verify that the database migrations have run and the resource category table contains data.
 
 ## Solution layout
 
-- `src/CampusResourceBooking.Mvc` contains Razor views, controllers, and the typed HTTP client.
-- `src/CampusResourceBooking.Api` contains REST controllers, EF Core, and SQL Server migrations.
+- `src/CampusResourceBooking.Mvc` renders Razor views and calls the API through a typed HTTP client.
+- `src/CampusResourceBooking.Api` exposes REST endpoints and owns SQL Server access through EF Core.
 - `tests/CampusResourceBooking.Tests` contains xUnit smoke checks through the application interface.
 
 Install Git and a .NET 10 SDK. The solution accepts SDK 10.0.100 or a newer .NET 10 feature band. Open `CampusResourceBooking.slnx` in Visual Studio Community 2026 with the **ASP.NET and web development** workload. See the [API contract](docs/api-contract.md) for the project boundaries and upcoming endpoints.
