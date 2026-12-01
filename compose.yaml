@@ -32,7 +32,9 @@ services:
     image: *api-image
     pull_policy: never
     command: ["--migrate"]
-    environment: *local-database
+    environment:
+      <<: *local-database
+      ConnectionStrings__BookingDatabase: Server=sql,1433;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=60
     depends_on:
       sql:
         condition: service_healthy
