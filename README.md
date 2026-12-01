@@ -16,11 +16,11 @@ Install Git and a .NET 10 SDK. The solution accepts SDK 10.0.100 or a newer .NET
 
 ## Run the container stack
 
-Install Docker Desktop with Linux containers and Docker Compose on an x86-64 host. On Windows, use the WSL 2 backend. Copy `.env.example` to `.env` and set a unique local `MSSQL_SA_PASSWORD` that meets SQL Server’s complexity rules. Keep the value inside single quotes so Compose treats dollar signs literally. Keep the same password while using the same SQL volume.
+Install Docker Desktop with Linux containers and Docker Compose on an x86-64 host. On Windows, use the WSL 2 backend. The first time you run the project on a computer, copy `.env.example` to `.env` if it does not already exist. Set a unique local `MSSQL_SA_PASSWORD` that meets SQL Server’s complexity rules. Keep the value inside single quotes so Compose treats dollar signs literally. Compose reads the saved password on later runs. Keep the same password while using the same SQL volume.
+
+Start the stack from the solution directory.
 
 ```powershell
-Copy-Item .env.example .env
-# Set MSSQL_SA_PASSWORD in .env before starting the stack.
 docker compose up --build -d
 docker compose ps -a
 ```

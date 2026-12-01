@@ -2,7 +2,7 @@
 
 GitHub Actions builds and tests every pull request to `main` and every push to `main`. The verification job also runs both Docker images against a fresh SQL Server container and checks MVC and API readiness. After Azure is connected, a passing `main` run publishes the MVC and API images to Azure Container Registry (ACR), runs EF Core migrations against Azure SQL, and deploys the two images to Linux App Service. The workflow checks the API before deploying MVC and checks the MVC home page afterward.
 
-The course Docker slides show how to publish an image to a registry so a server can pull it. This workflow automates that step for both application images. Docker Compose runs the stack on a development machine. App Service runs the two web containers in Azure, and Azure SQL holds the data.
+The course slides *DotNet with Docker* (pp. 12 and 18–19) show how to publish an image to a registry so a server can pull it. This workflow automates that step for both application images. Docker Compose runs the stack on a development machine. App Service runs the two web containers in Azure, and Azure SQL holds the data.
 
 ## One-time Azure setup
 
