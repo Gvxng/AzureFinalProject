@@ -1,0 +1,19 @@
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+*.user
+*.suo
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
+
+# Course materials and the submitted proposal are supplied separately.
+/[0-9][0-9]*.pdf
+/DotNet_with_Docker_WIP_Slides.pdf
+/420U54LA-Proposal-Team1.md
+/FinalProjectRubric.md
+/FinalProjectSpecifiations.md
+/Diagramme sans nom.drawio.png

@@ -1,0 +1,20 @@
+# Team 1 implementation verification
+
+Use the decisions in [Identity](adr/0001-host-identity-in-the-api.md), [resource retirement](adr/0002-retire-resources-and-preserve-history.md), and [booking concurrency](adr/0003-serialize-booking-changes-per-resource.md) to implement and rehearse the course requirements.
+
+## Booking and access checks
+
+- Run `dotnet test` and show at least 15 passing xUnit cases. Use an injected clock for time-sensitive rules. Cover overlapping intervals and adjacency, approved cancellation at 59, 60, and 61 minutes, pending actions before and at the start, and the campus opening, closing, and 30-minute boundaries. Testing slides, pp. 3–7, 11 and 26 · Code First slides, p. 22 · Specification, TR-6
+- Against SQL Server or Azure SQL, send two simultaneous approvals for distinct pending bookings of the same resource and interval. Check the HTTP results and persisted state. Expect one success, one `409`, one approved booking, and one pending booking. Also exercise creation and retirement in both orders, a withdrawal racing an approval, and an identical repeated submission from the same owner. Code First slides, p. 37 · Data-Driven MVC Part 2 slides, p. 37 · Rubric, FR-4 · [EF Core testing strategy](https://learn.microsoft.com/en-us/ef/core/testing/choosing-a-testing-strategy)
+- In Postman, verify `401` for a missing or invalid token and `403` for a Member on an Admin route or a user trying to cancel someone else's booking. In MVC, sign in with both roles and check that invalid forms and booking conflicts show usable messages. Exercise the Member catalog, search, date filter and booking history, and the Admin resource creation, editing, retirement, approval, rejection and weekly calendar. Verify history for a retired resource. Authentication slides, p. 10 · WebAPI slides, pp. 14–20, 23 and 28 · MVC 2 slides, pp. 35–38 · Specification, FR-1–11
+
+## Build, deploy, and rehearse
+
+1. Build the MVC and API Linux images and publish versioned tags to Azure Container Registry. Test the same images with `docker compose up` and deploy them to the two App Service apps on the planned shared Linux plan. Use HTTPS for the deployed MVC-to-API calls. Docker slides, pp. 9, 12, 19, 21–22 · Introduction slides, pp. 32, 35 · Specification, TR-7–8
+2. Apply EF Code First migrations to Azure SQL in a deployment step using schema permissions. Give the API runtime SQL access for application data. Seed the planned 20 resources and four synthetic Identity accounts. Verify that running seed again keeps existing data and accounts intact. Code First slides, pp. 18–20, 25–26 · Proposal, scope and Azure plan · [EF Core migration deployment](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying)
+3. Use the planned Key Vault references and API managed identity for secrets. Verify that both apps send structured telemetry to Application Insights. Check a deployed booking flow and inspect the operations and errors in the portal. Keep passwords and tokens out of logs, images, and Git history. Code First slides, p. 20 · Specification, TR-8 and TR-10 · [App Service Key Vault references](https://learn.microsoft.com/en-us/azure/app-service/app-service-key-vault-references)
+4. Verify protected `main` and at least 20 meaningful commits with contributions from all three teammates. Rehearse the 15-minute deployed demo with both roles, the parallel approval check, the test run, and the Azure evidence. Keep the Compose run ready for recovery. Specification, TR-9 · Rubric, testing, deployment, and presentation
+
+## Implementation report
+
+Use 10 pages of main text as the drafting target and IEEE references. The specification gives 5–10 pages and the rubric gives 10–15 excluding references, so the instructor's final interpretation determines how references count. Include the architecture and ERD, the Identity and JWT flow, API requests and responses, test evidence, reproducible deployment steps with Azure screenshots, and the AI disclosure. The course's OpenAPI example supports documenting the API contract. WebAPI slides, pp. 21–22 · Specification, D5 · Rubric, implementation report

@@ -1,0 +1,64 @@
+name: campus-resource-booking
+
+x-api-image: &api-image ${BOOKING_API_IMAGE:-campus-resource-booking-api:dev}
+
+x-local-database: &local-database
+  ConnectionStrings__BookingDatabase: Server=sql,1433;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5
+  BookingDatabase__LocalPassword: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in your local .env file}
+
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in your local .env file}
+    ports:
+      - "127.0.0.1:${SQL_HOST_PORT:-14333}:1433"
+    volumes:
+      - booking-sql:/var/opt/mssql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          SQLCMDPASSWORD="$${MSSQL_SA_PASSWORD}" /opt/mssql-tools18/bin/sqlcmd
+          -S localhost -U sa -C -b -Q 'SELECT 1' -o /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  migrate:
+    image: *api-image
+    pull_policy: never
+    command: ["--migrate"]
+    environment: *local-database
+    depends_on:
+      sql:
+        condition: service_healthy
+
+  api:
+    image: *api-image
+    build:
+      context: src/CampusResourceBooking.Api
+    environment: *local-database
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-5081}:8080"
+
+  mvc:
+    image: ${BOOKING_MVC_IMAGE:-campus-resource-booking-mvc:dev}
+    build:
+      context: src/CampusResourceBooking.Mvc
+    environment:
+      BookingApi__BaseUrl: http://api:8080
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${MVC_HOST_PORT:-5080}:8080"
+
+volumes:
+  booking-sql:

@@ -1,0 +1,55 @@
+# Campus Resource Booking
+
+The starter for [issue #2](https://github.com/Gvxng/AzureFinalProject/issues/2) runs MVC, WebAPI, and SQL Server together. The home page calls the API, which reports readiness when the database has no pending migrations and its resource category table contains data.
+
+## Solution layout
+
+- `src/CampusResourceBooking.Mvc` contains Razor views, controllers, and the typed HTTP client.
+- `src/CampusResourceBooking.Api` contains REST controllers, EF Core, and SQL Server migrations.
+- `tests/CampusResourceBooking.Tests` contains xUnit smoke checks through the application interface.
+
+Install Git and a .NET 10 SDK. The solution accepts SDK 10.0.100 or a newer .NET 10 feature band. Open `CampusResourceBooking.slnx` in Visual Studio Community 2026 with the **ASP.NET and web development** workload. See the [API contract](docs/api-contract.md) and [course research](docs/research/issue-2-architecture.md) for the project boundaries and upcoming endpoints.
+
+## Run the container stack
+
+Install Docker Desktop with Linux containers and Docker Compose on an x86-64 host. On Windows, use the WSL 2 backend. Copy `.env.example` to `.env` and set a unique local `MSSQL_SA_PASSWORD` that meets SQL Server’s complexity rules. Keep the value inside single quotes so Compose treats dollar signs literally. Keep the same password while using the same SQL volume.
+
+```powershell
+Copy-Item .env.example .env
+# Set MSSQL_SA_PASSWORD in .env before starting the stack.
+docker compose up --build -d
+docker compose ps -a
+```
+
+- MVC opens at `http://localhost:5080`.
+- The readiness endpoint for Postman or a browser is `GET http://localhost:5081/health/ready`.
+- SQL Server listens on `localhost,14333` for local database tools.
+
+SQL must pass a query health check before the `migrate` service applies the schema and reference data. The API starts after migrations succeed. The default host ports bind to localhost and use HTTP for the readiness slice. For host HTTPS debugging, use the Visual Studio profiles below. Keep `.env` local. Set `BOOKING_API_IMAGE` and `BOOKING_MVC_IMAGE` to choose image names and version tags.
+
+Inspect startup with `docker compose logs migrate api`. Use `docker compose down` to stop the stack and keep the SQL volume.
+
+## Debug with Visual Studio Community 2026
+
+1. Start the local database with `docker compose up -d sql` and wait for it to be healthy.
+2. In Visual Studio, open **Manage User Secrets** for the API project. Set `ConnectionStrings:BookingDatabase` to `Server=localhost,14333;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5`. If you changed `SQL_HOST_PORT`, use that port in the connection string. Set `BookingDatabase:LocalPassword` to the password contents from `.env`, excluding the surrounding quotes.
+3. Trust the local HTTPS certificate and apply the migrations from the solution directory.
+
+   ```powershell
+   dotnet dev-certs https --trust
+   dotnet tool restore
+   dotnet run --project src/CampusResourceBooking.Api --launch-profile HTTPS -- --migrate
+   ```
+
+4. Select **API and MVC (HTTPS)** and press **F5**. If the shared profile is unavailable, configure both projects to start using their HTTPS profiles. MVC opens at `https://localhost:7130` and calls `https://localhost:7140/health/ready`.
+
+Deployments supply the complete `ConnectionStrings:BookingDatabase` through configuration and run migrations as a separate step. Give the API runtime identity read access to the resource categories and `__EFMigrationsHistory` tables so it can check readiness.
+
+## Build and test
+
+```powershell
+dotnet build CampusResourceBooking.slnx
+dotnet test CampusResourceBooking.slnx
+```
+
+The xUnit tests exercise the MVC page’s ready and unavailable responses. The full Compose smoke check is the MVC page showing **Booking API and database are ready** against the running SQL Server.

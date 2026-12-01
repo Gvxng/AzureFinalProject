@@ -1,0 +1,17 @@
+[
+  {
+    "Name": "API and MVC (HTTPS)",
+    "Projects": [
+      {
+        "Path": "src\\CampusResourceBooking.Api\\CampusResourceBooking.Api.csproj",
+        "Action": "Start",
+        "DebugTarget": "HTTPS"
+      },
+      {
+        "Path": "src\\CampusResourceBooking.Mvc\\CampusResourceBooking.Mvc.csproj",
+        "Action": "Start",
+        "DebugTarget": "HTTPS"
+      }
+    ]
+  }
+]
