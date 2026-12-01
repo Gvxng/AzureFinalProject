@@ -1,6 +1,6 @@
 # Team 1 implementation verification
 
-Use the decisions in [Identity](adr/0001-host-identity-in-the-api.md), [resource retirement](adr/0002-retire-resources-and-preserve-history.md), and [booking concurrency](adr/0003-serialize-booking-changes-per-resource.md) to implement and rehearse the course requirements.
+Use the Identity, resource retirement, and booking concurrency decisions in the [project spec](https://github.com/Gvxng/AzureFinalProject/issues/1) to implement and rehearse the course requirements.
 
 ## Booking and access checks
 

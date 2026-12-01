@@ -8,7 +8,7 @@ The starter for [issue #2](https://github.com/Gvxng/AzureFinalProject/issues/2) 
 - `src/CampusResourceBooking.Api` contains REST controllers, EF Core, and SQL Server migrations.
 - `tests/CampusResourceBooking.Tests` contains xUnit smoke checks through the application interface.
 
-Install Git and a .NET 10 SDK. The solution accepts SDK 10.0.100 or a newer .NET 10 feature band. Open `CampusResourceBooking.slnx` in Visual Studio Community 2026 with the **ASP.NET and web development** workload. See the [API contract](docs/api-contract.md) and [course research](docs/research/issue-2-architecture.md) for the project boundaries and upcoming endpoints.
+Install Git and a .NET 10 SDK. The solution accepts SDK 10.0.100 or a newer .NET 10 feature band. Open `CampusResourceBooking.slnx` in Visual Studio Community 2026 with the **ASP.NET and web development** workload. See the [API contract](docs/api-contract.md) for the project boundaries and upcoming endpoints.
 
 ## Run the container stack
 

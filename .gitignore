@@ -17,3 +17,7 @@
 /FinalProjectRubric.md
 /FinalProjectSpecifiations.md
 /Diagramme sans nom.drawio.png
+
+# Local architecture decisions and research notes.
+/docs/adr/
+/docs/research/

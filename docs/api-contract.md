@@ -29,7 +29,7 @@ The readiness endpoint is implemented in [issue #2](https://github.com/Gvxng/Azu
 | `POST /api/admin/bookings/{id}/reject` | Admin | Returns the Rejected booking. |
 | `GET /api/admin/calendar` | Admin | Accepts `from` and `to`. Returns booking responses whose intervals intersect the date range, including booking history for retired resources. |
 
-A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `endUtc`, and `status`. Status values are `Pending`, `Approved`, `Rejected`, `Cancelled`, and `Expired`. Both owner actions produce `Cancelled`. Derive `Expired` when a request remains pending at its start. Only Approved bookings reserve time. [Booking concurrency ADR](adr/0003-serialize-booking-changes-per-resource.md)
+A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `endUtc`, and `status`. Status values are `Pending`, `Approved`, `Rejected`, `Cancelled`, and `Expired`. Both owner actions produce `Cancelled`. Derive `Expired` when a request remains pending at its start. Only Approved bookings reserve time. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
 
 ## Request and response examples
 
