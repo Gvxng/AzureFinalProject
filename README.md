@@ -49,6 +49,10 @@ Inspect startup with `docker compose logs migrate api`. Use `docker compose down
 
 Deployments supply the complete `ConnectionStrings:BookingDatabase` through configuration and run migrations as a separate step. Give the API runtime identity read access to the resource categories and `__EFMigrationsHistory` tables so it can check readiness.
 
+## Deploy to Azure
+
+GitHub Actions builds and tests the solution and runs the Docker Compose smoke check. With Azure connected, it publishes both images to Azure Container Registry, applies migrations to Azure SQL, and deploys the API and MVC to App Service. See the [Azure deployment guide](docs/azure-deployment.md) for the one-time setup and verification steps.
+
 ## Build and test
 
 ```powershell
