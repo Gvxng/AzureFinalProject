@@ -7,6 +7,7 @@ using System.Text;
 using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
@@ -50,11 +51,26 @@ public sealed class ApiAuthenticationTests(AuthApiFactory api) : IClassFixture<A
         using var client = api.CreateClient();
         var email = unknownEmail ? "missing@example.test" : api.Accounts[1].Email;
 
-        using var response = await client.PostAsJsonAsync("/api/auth/token", new TokenRequest(email, "incorrect-password"));
+        using var response = await client.PostAsJsonAsync("/api/auth/token",
+            new TokenRequest { Email = email, Password = "incorrect-password" });
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         Assert.Contains("Invalid email or password.", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task InvalidTokenRequestReturnsCamelCaseValidationKeys()
+    {
+        using var client = api.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/auth/token", new TokenRequest { Email = "invalid-email" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(new[] { "email", "password" }, problem.Errors.Keys.Order());
     }
 
     [Theory]
@@ -98,7 +114,8 @@ public sealed class ApiAuthenticationTests(AuthApiFactory api) : IClassFixture<A
 
     private static async Task<TokenResponse> SignInAsync(HttpClient client, SeedAccount account)
     {
-        using var response = await client.PostAsJsonAsync("/api/auth/token", new TokenRequest(account.Email, account.Password));
+        using var response = await client.PostAsJsonAsync("/api/auth/token",
+            new TokenRequest { Email = account.Email, Password = account.Password });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<TokenResponse>();
         return Assert.IsType<TokenResponse>(result);

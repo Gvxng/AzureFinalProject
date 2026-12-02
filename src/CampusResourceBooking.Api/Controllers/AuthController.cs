@@ -1,3 +1,4 @@
+using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
 using CampusResourceBooking.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,12 +13,18 @@ namespace CampusResourceBooking.Api.Controllers;
 public sealed class AuthController(
     UserManager<IdentityUser> users,
     SignInManager<IdentityUser> signIn,
-    JwtTokenService tokens) : ControllerBase
+    JwtTokenService tokens,
+    IdentityInitializationService identity) : ControllerBase
 {
     [HttpPost("token")]
     [AllowAnonymous]
     public async Task<ActionResult<TokenResponse>> Token(TokenRequest request)
     {
+        if (!identity.IsInitialized)
+        {
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in is temporarily unavailable.");
+        }
+
         var user = await users.FindByEmailAsync(request.Email);
         if (user is null || !(await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true)).Succeeded)
         {

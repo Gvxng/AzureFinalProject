@@ -3,10 +3,17 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace CampusResourceBooking.Api.Data;
 
-public sealed class DatabaseReadinessCheck(BookingDbContext database) : IHealthCheck
+public sealed class DatabaseReadinessCheck(
+    BookingDbContext database,
+    IdentityInitializationService identity) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
+        if (!identity.IsInitialized)
+        {
+            return HealthCheckResult.Unhealthy("Identity initialization has not completed.");
+        }
+
         var pendingMigrations = await database.Database.GetPendingMigrationsAsync(cancellationToken);
         if (pendingMigrations.Any())
         {

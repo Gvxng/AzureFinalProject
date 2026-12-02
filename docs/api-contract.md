@@ -13,8 +13,8 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 
 | Method and route | Access | Request and response |
 |---|---|---|
-| `GET /health/ready` | Public readiness | `200` with a `status` of `ready` when SQL and the initial migration are ready. Otherwise `503` with a `status` of `unavailable`. |
-| `POST /api/auth/token` | Sign-in | Accepts `email` and `password` as strings. Returns `200` with `accessToken` (string), `expiresInSeconds` (integer, `900`), `roles` (array of role names), and `userId` (Identity account ID). Invalid input returns `400` with validation Problem Details. Rejected credentials return `401` with a generic Problem Details message. |
+| `GET /health/ready` | Public readiness | `200` with a `status` of `ready` when SQL is reachable, migrations are applied, and startup seeding has completed. Otherwise `503` with a `status` of `unavailable`. |
+| `POST /api/auth/token` | Sign-in | Accepts `email` and `password` as strings. Returns `200` with `accessToken` (string), `expiresInSeconds` (integer, `900`), `roles` (array of role names), and `userId` (Identity account ID). Invalid input returns `400` with validation Problem Details. Rejected credentials return `401` with a generic Problem Details message. Incomplete Identity initialization returns `503`. |
 | `GET /api/auth/member` | Member or Admin | Returns `204` when the bearer token authorizes Member access. |
 | `GET /api/auth/admin` | Admin | Returns `204` for an authorized Admin, `403` for a Member, and `401` for missing or invalid authentication. |
 | `GET /api/resources` | Member | Takes optional `search` (name text), `category` (category ID), and `date` (Toronto date). The date filter includes resources with a future free window of at least 30 minutes during campus hours that day. Returns `200` with an array of active resource summaries. |

@@ -4,6 +4,7 @@ using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -31,7 +32,8 @@ if (!string.IsNullOrWhiteSpace(connectionString) &&
     connectionString = sqlConnection.ConnectionString;
 }
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+    options.ModelMetadataDetailsProviders.Add(new SystemTextJsonValidationMetadataProvider()));
 builder.Services.AddDbContext<BookingDbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("booking-database");
 builder.Services.AddIdentityCore<IdentityUser>(options => options.User.RequireUniqueEmail = true)
@@ -40,6 +42,8 @@ builder.Services.AddIdentityCore<IdentityUser>(options => options.User.RequireUn
     .AddSignInManager();
 builder.Services.Configure<IdentitySeedOptions>(builder.Configuration.GetSection(IdentitySeedOptions.SectionName));
 builder.Services.AddScoped<IdentityInitializer>();
+builder.Services.AddSingleton<IdentityInitializationService>();
+builder.Services.AddHostedService(services => services.GetRequiredService<IdentityInitializationService>());
 
 builder.Services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName)
     .Validate(options => !string.IsNullOrWhiteSpace(options.Issuer) &&
@@ -85,10 +89,6 @@ if (migrate)
 }
 
 _ = app.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
-await using (var scope = app.Services.CreateAsyncScope())
-{
-    await scope.ServiceProvider.GetRequiredService<IdentityInitializer>().InitializeAsync();
-}
 
 app.UseRouting();
 app.UseAuthentication();

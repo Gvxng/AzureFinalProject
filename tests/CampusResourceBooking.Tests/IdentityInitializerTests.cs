@@ -73,4 +73,35 @@ public sealed class IdentityInitializerTests(AuthApiFactory api) : IClassFixture
         Assert.Contains("PasswordTooShort", error.Message);
         Assert.Null(await users.FindByEmailAsync(badAccount.Email));
     }
+
+    [Fact]
+    public async Task ChangingSeededAdminToMemberRejectsMismatchAndPreservesAccount()
+    {
+        await using var scope = api.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var adminAccount = api.Accounts[2];
+        var admin = await users.FindByEmailAsync(adminAccount.Email);
+        Assert.NotNull(admin);
+        var before = (admin.Id, admin.PasswordHash);
+        var configuration = Options.Create(new IdentitySeedOptions
+        {
+            Users =
+            [
+                AuthApiFactory.CreateAccount(adminAccount.Email, "Member"),
+                api.Accounts[1],
+                AuthApiFactory.CreateAccount(api.Accounts[0].Email, "Admin"),
+                api.Accounts[3]
+            ]
+        });
+        var initializer = new IdentityInitializer(roles, users, configuration);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(initializer.InitializeAsync);
+
+        Assert.Contains("IdentitySeed:Users:0 configures Member, but the existing account has role Admin", error.Message);
+        var after = await users.Users.AsNoTracking().SingleAsync(user => user.Id == before.Id);
+        Assert.Equal(before, (after.Id, after.PasswordHash));
+        Assert.Equal("Admin", Assert.Single(await users.GetRolesAsync(after)));
+        Assert.True(await users.CheckPasswordAsync(after, adminAccount.Password));
+    }
 }

@@ -34,24 +34,17 @@ public sealed class AccountController(BookingApiClient bookingApi, TimeProvider 
 
         // Use the request start, rounded like JWT timestamps, to keep the cookie from outliving the token.
         var requestedAt = DateTimeOffset.FromUnixTimeSeconds(clock.GetUtcNow().ToUnixTimeSeconds());
-        TokenResponse? token;
-        try
+        var (status, token) = await bookingApi.SignInAsync(form.Email, form.Password, cancellationToken);
+
+        if (status == HttpStatusCode.Unauthorized)
         {
-            token = await bookingApi.SignInAsync(form.Email, form.Password, cancellationToken);
-        }
-        catch (HttpRequestException)
-        {
-            return LoginUnavailable(form);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return LoginUnavailable(form);
+            ModelState.AddModelError(string.Empty, "Invalid email or password.");
+            return View(form);
         }
 
         if (token is null)
         {
-            ModelState.AddModelError(string.Empty, "Invalid email or password.");
-            return View(form);
+            return LoginUnavailable(form);
         }
 
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, token.UserId) };
@@ -77,11 +70,13 @@ public sealed class AccountController(BookingApiClient bookingApi, TimeProvider 
 
     [HttpGet]
     [Authorize(Roles = "Member,Admin")]
-    public Task<IActionResult> Member(CancellationToken cancellationToken) => ShowAccessAsync(false, cancellationToken);
+    public async Task<IActionResult> Member(CancellationToken cancellationToken) =>
+        await ShowAccessAsync("Member", await bookingApi.CheckMemberAccessAsync(cancellationToken));
 
     [HttpGet]
     [Authorize(Roles = "Admin")]
-    public Task<IActionResult> Admin(CancellationToken cancellationToken) => ShowAccessAsync(true, cancellationToken);
+    public async Task<IActionResult> Admin(CancellationToken cancellationToken) =>
+        await ShowAccessAsync("Admin", await bookingApi.CheckAdminAccessAsync(cancellationToken));
 
     [HttpGet]
     [AllowAnonymous]
@@ -91,22 +86,8 @@ public sealed class AccountController(BookingApiClient bookingApi, TimeProvider 
         return View(nameof(AccessDenied));
     }
 
-    private async Task<IActionResult> ShowAccessAsync(bool admin, CancellationToken cancellationToken)
+    private async Task<IActionResult> ShowAccessAsync(string role, HttpStatusCode status)
     {
-        HttpStatusCode status;
-        try
-        {
-            status = await bookingApi.CheckAccessAsync(admin, cancellationToken);
-        }
-        catch (HttpRequestException)
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-
         if (status == HttpStatusCode.Unauthorized)
         {
             await HttpContext.SignOutAsync();
@@ -115,7 +96,7 @@ public sealed class AccountController(BookingApiClient bookingApi, TimeProvider 
 
         return status switch
         {
-            HttpStatusCode.NoContent => View("RoleAccess", admin ? "Admin" : "Member"),
+            HttpStatusCode.NoContent => View("RoleAccess", role),
             HttpStatusCode.Forbidden => AccessDenied(),
             _ => StatusCode(StatusCodes.Status503ServiceUnavailable)
         };

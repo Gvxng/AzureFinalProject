@@ -9,10 +9,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Xunit;
 
 namespace CampusResourceBooking.Tests;
 
-public sealed class AuthApiFactory : WebApplicationFactory<AuthController>
+public sealed class AuthApiFactory : WebApplicationFactory<AuthController>, IAsyncLifetime
 {
     private readonly string databaseName = Guid.NewGuid().ToString();
 
@@ -28,6 +29,15 @@ public sealed class AuthApiFactory : WebApplicationFactory<AuthController>
         CreateAccount("admin-one@example.test", "Admin"),
         CreateAccount("admin-two@example.test", "Admin")
     ];
+
+    async Task IAsyncLifetime.InitializeAsync()
+    {
+        var initialization = Services.GetRequiredService<IdentityInitializationService>();
+        await initialization.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.True(initialization.IsInitialized, "The test Identity store must be seeded before use.");
+    }
+
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

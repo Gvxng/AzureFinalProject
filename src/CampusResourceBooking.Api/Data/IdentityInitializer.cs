@@ -44,7 +44,16 @@ public sealed class IdentityInitializer(
                 EnsureSucceeded(await users.CreateAsync(user, account.Password), $"create IdentitySeed:Users:{index}");
             }
 
-            if (!await users.IsInRoleAsync(user, account.Role))
+            var assignedRoles = await users.GetRolesAsync(user);
+            var conflictingRole = assignedRoles.FirstOrDefault(role =>
+                RequiredRoles.Contains(role, StringComparer.OrdinalIgnoreCase) && role != account.Role);
+            if (conflictingRole is not null)
+            {
+                throw new InvalidOperationException(
+                    $"IdentitySeed:Users:{index} configures {account.Role}, but the existing account has role {conflictingRole}.");
+            }
+
+            if (!assignedRoles.Contains(account.Role))
             {
                 EnsureSucceeded(await users.AddToRoleAsync(user, account.Role),
                     $"assign the {account.Role} role to IdentitySeed:Users:{index}");

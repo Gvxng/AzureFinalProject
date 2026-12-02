@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using CampusResourceBooking.Mvc.Models;
 using Microsoft.AspNetCore.Authentication;
 
@@ -11,35 +12,41 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
     public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
     {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/health/ready");
+        using var response = await SendAsync(request, cancellationToken);
+        return response?.IsSuccessStatusCode == true;
+    }
+
+    public async Task<(HttpStatusCode Status, TokenResponse? Token)> SignInAsync(
+        string email, string password, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/token")
+        {
+            Content = JsonContent.Create(new { email, password })
+        };
+        using var response = await SendAsync(request, cancellationToken);
+        if (response?.StatusCode != HttpStatusCode.OK)
+        {
+            return (response?.StatusCode ?? HttpStatusCode.ServiceUnavailable, null);
+        }
+
         try
         {
-            using var response = await httpClient.GetAsync("/health/ready", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            return response.IsSuccessStatusCode;
+            return (HttpStatusCode.OK, await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken));
         }
-        catch (HttpRequestException)
+        catch (JsonException)
         {
-            return false;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
+            return (HttpStatusCode.ServiceUnavailable, null);
         }
     }
 
-    public async Task<TokenResponse?> SignInAsync(string email, string password, CancellationToken cancellationToken)
-    {
-        using var response = await httpClient.PostAsJsonAsync("/api/auth/token", new { email, password }, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
-        {
-            return null;
-        }
+    public Task<HttpStatusCode> CheckMemberAccessAsync(CancellationToken cancellationToken) =>
+        CheckAccessAsync("/api/auth/member", cancellationToken);
 
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
-            ?? throw new HttpRequestException("The booking API returned an empty sign-in response.");
-    }
+    public Task<HttpStatusCode> CheckAdminAccessAsync(CancellationToken cancellationToken) =>
+        CheckAccessAsync("/api/auth/admin", cancellationToken);
 
-    public async Task<HttpStatusCode> CheckAccessAsync(bool admin, CancellationToken cancellationToken)
+    private async Task<HttpStatusCode> CheckAccessAsync(string path, CancellationToken cancellationToken)
     {
         var token = await httpContext.HttpContext!.GetTokenAsync(AccessTokenName);
         if (string.IsNullOrEmpty(token))
@@ -47,9 +54,25 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
             return HttpStatusCode.Unauthorized;
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, admin ? "/api/auth/admin" : "/api/auth/member");
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        return response.StatusCode;
+        using var response = await SendAsync(request, cancellationToken);
+        return response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
+    }
+
+    private async Task<HttpResponseMessage?> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await httpClient.SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 }
