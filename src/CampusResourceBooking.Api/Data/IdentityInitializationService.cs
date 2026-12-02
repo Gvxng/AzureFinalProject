@@ -1,18 +1,19 @@
-using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Options;
 
 namespace CampusResourceBooking.Api.Data;
 
 public sealed class IdentityInitializationService(
     IServiceScopeFactory scopes,
+    IOptions<IdentitySeedOptions> options,
     ILogger<IdentityInitializationService> logger) : BackgroundService
 {
     private volatile bool initialized;
 
-    public bool IsInitialized => initialized;
+    public bool IsInitialized => initialized || !options.Value.RunAtStartup;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        while (!IsInitialized && !stoppingToken.IsCancellationRequested)
         {
             try
             {
@@ -21,7 +22,7 @@ public sealed class IdentityInitializationService(
                 initialized = true;
                 return;
             }
-            catch (Exception error) when (ContainsSqlException(error))
+            catch (Exception error) when (SqlServerErrors.ContainsSqlException(error))
             {
                 logger.LogWarning(error, "Identity initialization could not access SQL Server. Retrying in 5 seconds.");
             }
@@ -33,19 +34,5 @@ public sealed class IdentityInitializationService(
 
             await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
         }
-    }
-
-    private static bool ContainsSqlException(Exception error)
-    {
-        // EF Core can wrap a SQL connection failure in an InvalidOperationException.
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
-        {
-            if (cause is SqlException)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

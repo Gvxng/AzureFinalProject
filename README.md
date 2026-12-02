@@ -24,7 +24,7 @@ The API reads these settings from development user secrets or environment variab
 | `Jwt:Issuer`, `Jwt:Audience` | Default to `CampusResourceBooking.Api` and `CampusResourceBooking.Mvc`. |
 | `IdentitySeed:Users:<index>:Email`, `IdentitySeed:Users:<index>:Password` | Supply an email and password at each index from 0 through 3. Slots 0 and 1 default to Member. Slots 2 and 3 default to Admin. The role key is `IdentitySeed:Users:<index>:Role`. |
 
-Use double underscores for environment variables, for example `IdentitySeed__Users__0__Password`. The API provisions accounts in the background at startup after the schema migration. Readiness and token issuance return HTTP 503 until provisioning succeeds. The API retries when SQL Server is unavailable. Existing accounts keep their passwords on repeated initialization. If an existing account has a campus role that conflicts with its configured role, correct the assignment or seed configuration and restart the API.
+Use double underscores for environment variables, for example `IdentitySeed__Users__0__Password`. Outside Compose, the API provisions accounts in the background at startup after the schema migration and retries when SQL Server is unavailable. Readiness and token issuance return HTTP 503 while provisioning is incomplete or SQL is unavailable. Existing accounts keep their passwords on repeated initialization. If an existing account has a campus role that conflicts with its configured role, correct the assignment or seed configuration and rerun initialization.
 
 ## Run the container stack
 
@@ -43,7 +43,7 @@ docker compose ps -a
 - The readiness endpoint for Postman or a browser is `GET http://localhost:5081/health/ready`.
 - SQL Server listens on `localhost,14333` for local database tools.
 
-SQL must pass a query health check before the `migrate` service applies the schema and reference data. The API starts after migrations succeed. Compose copies the certificate into an MVC-only volume and grants read access to the application's container user. Keep `.env` and the certificate local. Set `BOOKING_API_IMAGE` and `BOOKING_MVC_IMAGE` to choose image names and version tags.
+After SQL passes its health check, the `migrate` service runs `--initialize` to apply migrations and seed all four Identity accounts. Compose gives the seed credentials to that job and starts the API after the job succeeds. Compose copies the certificate into an MVC-only volume and grants read access to the application's container user. Keep `.env` and the certificate local. Set `BOOKING_API_IMAGE` and `BOOKING_MVC_IMAGE` to choose image names and version tags.
 
 Inspect startup with `docker compose logs migrate api mvc-certificate mvc`. Use `docker compose down` to stop the stack and keep the SQL volume.
 

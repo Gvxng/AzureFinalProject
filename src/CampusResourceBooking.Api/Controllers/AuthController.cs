@@ -14,7 +14,8 @@ public sealed class AuthController(
     UserManager<IdentityUser> users,
     SignInManager<IdentityUser> signIn,
     JwtTokenService tokens,
-    IdentityInitializationService identity) : ControllerBase
+    IdentityInitializationService identity,
+    ILogger<AuthController> logger) : ControllerBase
 {
     [HttpPost("token")]
     [AllowAnonymous]
@@ -22,17 +23,25 @@ public sealed class AuthController(
     {
         if (!identity.IsInitialized)
         {
-            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in is temporarily unavailable.");
+            return SignInUnavailable();
         }
 
-        var user = await users.FindByEmailAsync(request.Email);
-        if (user is null || !(await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true)).Succeeded)
+        try
         {
-            return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid email or password.");
-        }
+            var user = await users.FindByEmailAsync(request.Email);
+            if (user is null || !(await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true)).Succeeded)
+            {
+                return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid email or password.");
+            }
 
-        var roles = await users.GetRolesAsync(user);
-        return Ok(tokens.Issue(user.Id, roles.ToArray()));
+            var roles = await users.GetRolesAsync(user);
+            return Ok(tokens.Issue(user.Id, roles.ToArray()));
+        }
+        catch (Exception error) when (SqlServerErrors.ContainsSqlException(error))
+        {
+            logger.LogWarning(error, "Sign-in could not access SQL Server.");
+            return SignInUnavailable();
+        }
     }
 
     [HttpGet("member")]
@@ -42,4 +51,7 @@ public sealed class AuthController(
     [HttpGet("admin")]
     [Authorize(Roles = "Admin")]
     public IActionResult Admin() => NoContent();
+
+    private ObjectResult SignInUnavailable() =>
+        Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Sign-in is temporarily unavailable.");
 }

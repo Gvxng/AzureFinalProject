@@ -4,6 +4,8 @@ public sealed class IdentitySeedOptions
 {
     public const string SectionName = "IdentitySeed";
 
+    public bool RunAtStartup { get; set; } = true;
+
     public List<SeedAccount> Users { get; set; } = [];
 }
 

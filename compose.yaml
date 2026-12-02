@@ -32,10 +32,18 @@ services:
   migrate:
     image: *api-image
     pull_policy: never
-    command: ["--migrate"]
+    command: ["--initialize"]
     environment:
       <<: *local-database
       BookingDatabase__ConnectTimeoutSeconds: "60"
+      IdentitySeed__Users__0__Email: ${BOOKING_MEMBER_1_EMAIL:-}
+      IdentitySeed__Users__0__Password: ${BOOKING_MEMBER_1_PASSWORD:-}
+      IdentitySeed__Users__1__Email: ${BOOKING_MEMBER_2_EMAIL:-}
+      IdentitySeed__Users__1__Password: ${BOOKING_MEMBER_2_PASSWORD:-}
+      IdentitySeed__Users__2__Email: ${BOOKING_ADMIN_1_EMAIL:-}
+      IdentitySeed__Users__2__Password: ${BOOKING_ADMIN_1_PASSWORD:-}
+      IdentitySeed__Users__3__Email: ${BOOKING_ADMIN_2_EMAIL:-}
+      IdentitySeed__Users__3__Password: ${BOOKING_ADMIN_2_PASSWORD:-}
     depends_on:
       sql:
         condition: service_healthy
@@ -47,14 +55,7 @@ services:
     environment:
       <<: *local-database
       Jwt__SigningKey: ${BOOKING_JWT_SIGNING_KEY:-}
-      IdentitySeed__Users__0__Email: ${BOOKING_MEMBER_1_EMAIL:-}
-      IdentitySeed__Users__0__Password: ${BOOKING_MEMBER_1_PASSWORD:-}
-      IdentitySeed__Users__1__Email: ${BOOKING_MEMBER_2_EMAIL:-}
-      IdentitySeed__Users__1__Password: ${BOOKING_MEMBER_2_PASSWORD:-}
-      IdentitySeed__Users__2__Email: ${BOOKING_ADMIN_1_EMAIL:-}
-      IdentitySeed__Users__2__Password: ${BOOKING_ADMIN_1_PASSWORD:-}
-      IdentitySeed__Users__3__Email: ${BOOKING_ADMIN_2_EMAIL:-}
-      IdentitySeed__Users__3__Password: ${BOOKING_ADMIN_2_PASSWORD:-}
+      IdentitySeed__RunAtStartup: "false"
     depends_on:
       migrate:
         condition: service_completed_successfully

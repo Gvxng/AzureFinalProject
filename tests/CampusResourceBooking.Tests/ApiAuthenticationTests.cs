@@ -74,6 +74,27 @@ public sealed class ApiAuthenticationTests(AuthApiFactory api) : IClassFixture<A
     }
 
     [Theory]
+    [InlineData("""{"email":123,"password":"example"}""", "email")]
+    [InlineData("""{"Email":123,"password":"example"}""", "email")]
+    [InlineData("""{"email":"member@example.test","password":123}""", "password")]
+    [InlineData("""[]""", "")]
+    public async Task InvalidJsonFieldTypesReturnContractValidationKeys(string json, string expectedKey)
+    {
+        using var client = api.CreateClient();
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/auth/token", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        var error = Assert.Single(problem.Errors);
+        Assert.Equal(expectedKey, error.Key);
+        Assert.NotEmpty(error.Value);
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("malformed")]
     [InlineData("signature")]
