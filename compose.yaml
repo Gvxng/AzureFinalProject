@@ -34,7 +34,7 @@ services:
     command: ["--migrate"]
     environment:
       <<: *local-database
-      ConnectionStrings__BookingDatabase: Server=sql,1433;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=60
+      BookingDatabase__ConnectTimeoutSeconds: "60"
     depends_on:
       sql:
         condition: service_healthy

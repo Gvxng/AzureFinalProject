@@ -5,9 +5,23 @@ using Microsoft.EntityFrameworkCore;
 var migrate = args is ["--migrate"];
 var builder = WebApplication.CreateBuilder(migrate ? [] : args);
 var connectionString = builder.Configuration.GetConnectionString("BookingDatabase");
-if (!string.IsNullOrWhiteSpace(connectionString) && builder.Configuration["BookingDatabase:LocalPassword"] is { Length: > 0 } localPassword)
+var localPassword = builder.Configuration["BookingDatabase:LocalPassword"];
+var connectTimeoutSeconds = builder.Configuration.GetValue<int?>("BookingDatabase:ConnectTimeoutSeconds");
+if (!string.IsNullOrWhiteSpace(connectionString) &&
+    (localPassword is { Length: > 0 } || connectTimeoutSeconds.HasValue))
 {
-    connectionString = new SqlConnectionStringBuilder(connectionString) { Password = localPassword }.ConnectionString;
+    var sqlConnection = new SqlConnectionStringBuilder(connectionString);
+    if (localPassword is { Length: > 0 })
+    {
+        sqlConnection.Password = localPassword;
+    }
+
+    if (connectTimeoutSeconds is int seconds)
+    {
+        sqlConnection.ConnectTimeout = seconds;
+    }
+
+    connectionString = sqlConnection.ConnectionString;
 }
 
 builder.Services.AddControllers();
