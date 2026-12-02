@@ -21,7 +21,7 @@ public sealed class AuthController(
     [AllowAnonymous]
     public async Task<ActionResult<TokenResponse>> Token(TokenRequest request)
     {
-        if (!identity.IsInitialized)
+        if (identity.IsStartupProvisioningPending)
         {
             return SignInUnavailable();
         }

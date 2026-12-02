@@ -24,7 +24,7 @@ The API reads these settings from development user secrets or environment variab
 | `Jwt:Issuer`, `Jwt:Audience` | Default to `CampusResourceBooking.Api` and `CampusResourceBooking.Mvc`. |
 | `IdentitySeed:Users:<index>:Email`, `IdentitySeed:Users:<index>:Password` | Supply an email and password at each index from 0 through 3. Slots 0 and 1 default to Member. Slots 2 and 3 default to Admin. The role key is `IdentitySeed:Users:<index>:Role`. |
 
-Use double underscores for environment variables, for example `IdentitySeed__Users__0__Password`. Outside Compose, the API provisions accounts in the background at startup after the schema migration and retries when SQL Server is unavailable. Readiness and token issuance return HTTP 503 while provisioning is incomplete or SQL is unavailable. Existing accounts keep their passwords on repeated initialization. If an existing account has a campus role that conflicts with its configured role, correct the assignment or seed configuration and rerun initialization.
+Use double underscores for environment variables, for example `IdentitySeed__Users__0__Password`. The API provisions accounts in the background by default when it starts after a schema-only migration. Compose and the local setup below provision accounts before starting the API. Readiness and token issuance return HTTP 503 while provisioning is incomplete or SQL is unavailable. Existing accounts keep their passwords on repeated initialization. If an existing account has a campus role that conflicts with its configured role, correct the assignment or seed configuration and rerun initialization.
 
 ## Run the container stack
 
@@ -51,15 +51,15 @@ Inspect startup with `docker compose logs migrate api mvc-certificate mvc`. Use 
 
 1. Start the local database with `docker compose up -d sql` and wait for it to be healthy.
 2. In Visual Studio, open **Manage User Secrets** for the API project. Add the sign-in configuration above. Set `ConnectionStrings:BookingDatabase` to `Server=localhost,14333;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5`. If you changed `SQL_HOST_PORT`, use that port in the connection string. Set `BookingDatabase:LocalPassword` to the password contents from `.env`, excluding the surrounding quotes. On Windows, you can instead use SQL Server LocalDB with `Server=(localdb)\MSSQLLocalDB;Database=CampusResourceBooking;Integrated Security=True;Encrypt=True;TrustServerCertificate=True` and leave `BookingDatabase:LocalPassword` unset.
-3. Trust the local HTTPS certificate and apply the migrations from the solution directory.
+3. From the solution directory, trust the local HTTPS certificate and run migrations and Identity seeding together.
 
    ```powershell
    dotnet dev-certs https --trust
    dotnet tool restore
-   dotnet run --project src/CampusResourceBooking.Api --launch-profile HTTPS -- --migrate
+   dotnet run --project src/CampusResourceBooking.Api --launch-profile HTTPS -- --initialize
    ```
 
-4. Select **API and MVC (HTTPS)** and press **F5**. If the shared profile is unavailable, configure both projects to start using their HTTPS profiles. MVC opens at `https://localhost:7130` and calls `https://localhost:7140/health/ready`.
+4. Set `IdentitySeed:RunAtStartup` to `false` in the API project's user secrets. Select **API and MVC (HTTPS)** and press **F5**. If the shared profile is unavailable, configure both projects to start using their HTTPS profiles. MVC opens at `https://localhost:7130` and calls `https://localhost:7140/health/ready`.
 
 Select **Sign in**, then use **Member access** or **Admin access** to verify API authorization. The MVC instance keeps authentication sessions in memory. An instance restart clears its sessions.
 

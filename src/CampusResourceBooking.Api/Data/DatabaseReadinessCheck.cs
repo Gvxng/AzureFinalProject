@@ -9,7 +9,7 @@ public sealed class DatabaseReadinessCheck(
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        if (!identity.IsInitialized)
+        if (identity.IsStartupProvisioningPending)
         {
             return HealthCheckResult.Unhealthy("Identity initialization has not completed.");
         }

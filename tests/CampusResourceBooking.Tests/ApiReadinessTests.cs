@@ -63,7 +63,7 @@ public sealed class ApiReadinessTests
         using var client = factory.CreateClient();
         var initialization = factory.Services.GetRequiredService<IdentityInitializationService>();
         await initialization.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
-        Assert.True(initialization.IsInitialized);
+        Assert.False(initialization.IsStartupProvisioningPending);
         var account = configuration.Accounts[0];
         var request = new TokenRequest { Email = account.Email, Password = account.Password };
         using var initialSignIn = await client.PostAsJsonAsync("/api/auth/token", request);

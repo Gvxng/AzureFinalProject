@@ -9,11 +9,11 @@ public sealed class IdentityInitializationService(
 {
     private volatile bool initialized;
 
-    public bool IsInitialized => initialized || !options.Value.RunAtStartup;
+    public bool IsStartupProvisioningPending => options.Value.RunAtStartup && !initialized;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!IsInitialized && !stoppingToken.IsCancellationRequested)
+        while (IsStartupProvisioningPending && !stoppingToken.IsCancellationRequested)
         {
             try
             {

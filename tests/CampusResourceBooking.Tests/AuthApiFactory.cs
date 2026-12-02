@@ -34,7 +34,7 @@ public sealed class AuthApiFactory : WebApplicationFactory<AuthController>, IAsy
     {
         var initialization = Services.GetRequiredService<IdentityInitializationService>();
         await initialization.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
-        Assert.True(initialization.IsInitialized, "The test Identity store must be seeded before use.");
+        Assert.False(initialization.IsStartupProvisioningPending, "The test Identity store must be seeded before use.");
     }
 
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
