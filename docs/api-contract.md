@@ -4,34 +4,78 @@ The readiness endpoint is implemented in [issue #2](https://github.com/Gvxng/Azu
 
 ## Access, dates, and errors
 
-- MVC calls the API over HTTP. The API owns Identity, SQL access, and authorization. MVC will hold the 15-minute JWT server-side and sign the browser in with a cookie.
+- MVC calls the API over HTTP on the local Docker Compose network. The Visual Studio HTTPS launch profiles and the deployed Azure apps use HTTPS for MVC-to-API requests. The API owns Identity, SQL access, and authorization. MVC holds the 15-minute JWT server-side, signs the browser in with a `Secure`, `HttpOnly` cookie, and sends `Authorization: Bearer <accessToken>` on protected API requests. MVC clears the session on sign-out and prompts for sign-in again if the token expires or the session is unavailable.
 - Member endpoints allow Member and Admin accounts. Admin endpoints require the Admin role. Use the validated subject claim to determine booking ownership.
 - JSON uses camel case. Resource, category, and booking IDs are positive integers. Catalog `category` filters by category ID. Submit dates in `YYYY-MM-DD` and times in `HH:mm` for Toronto. Return booking timestamps as UTC. Calendar requests use an inclusive Toronto `from` date and an exclusive `to` date. List endpoints return JSON arrays, including `[]` for an empty result.
-- Return `400` for invalid input, `401` for invalid or absent authentication, `403` for denied role or ownership, `404` for unknown resources or bookings, `409` for current-state conflicts, and retryable `503` for temporary lock failures. Booking and catalog errors use Problem Details with field errors where applicable.
+- Return `400` for invalid input, `401` for invalid or absent authentication, `403` for denied role or ownership, `404` for unknown resources or bookings, `409` for current-state conflicts, and retryable `503` for temporary lock failures. Token issuance, booking, and catalog errors use `application/problem+json` with a human-readable `title` and numeric `status`. A `400` with validation errors also includes an `errors` object that maps camel-case request field names to arrays of messages. Use the empty string key for a message that applies to the whole request.
 
 ## Endpoint groups
 
 | Method and route | Access | Request and response |
 |---|---|---|
 | `GET /health/ready` | Public readiness | `200` with a `status` of `ready` when SQL and the initial migration are ready. Otherwise `503` with a `status` of `unavailable`. |
-| `POST /api/auth/token` | Sign-in | Accepts `email` and `password`. Returns `accessToken`, `expiresInSeconds`, and `roles`. |
-| `GET /api/resources` | Member | Filters by `search`, `category`, and `date`. Returns active resources with `id`, `name`, and `category`. |
-| `GET /api/resources/{id}` | Member | Returns the resource’s summary and `description`. |
-| `GET /api/resources/{id}/availability` | Member | Accepts `date`. Returns `resourceId`, `date`, and arrays named `free` and `busy`. Each interval has `startTime` and `endTime` in Toronto `HH:mm` format. |
-| `POST /api/bookings` | Member | Accepts `resourceId`, `date`, `startTime`, and `endTime`. Returns `201` and a Pending booking. An identical pending request returns `409` with the existing booking ID. |
-| `GET /api/bookings/mine` | Member | Returns the caller’s booking history and effective statuses. |
-| `DELETE /api/bookings/{id}` | Owner | Withdraws or cancels within the applicable window. Returns `204`. |
-| `POST /api/admin/resources` | Admin | Accepts `name`, `categoryId`, and `description`. Returns `201` and the created resource. |
-| `PUT /api/admin/resources/{id}` | Admin | Accepts editable resource fields and returns the updated resource. |
-| `DELETE /api/admin/resources/{id}` | Admin | Retires an eligible resource and returns `204`. Bookings that block retirement return `409`. |
-| `GET /api/admin/bookings` | Admin | Returns booking responses with `ownerId` for review. The owner ID is the Identity account identifier. |
-| `POST /api/admin/bookings/{id}/approve` | Admin | Returns the Approved booking. An overlap returns `409` and preserves Pending. |
-| `POST /api/admin/bookings/{id}/reject` | Admin | Returns the Rejected booking. |
-| `GET /api/admin/calendar` | Admin | Accepts `from` and `to`. Returns booking responses whose intervals intersect the date range, including booking history for retired resources. |
+| `POST /api/auth/token` | Sign-in | Accepts `email` and `password` as strings. Returns `200` with `accessToken` (string), `expiresInSeconds` (integer, `900`), and `roles` (array of `Member` or `Admin` strings). Invalid input returns `400` with validation Problem Details. Rejected credentials return `401` with a generic Problem Details message. |
+| `GET /api/resources` | Member | Takes optional `search` (name text), `category` (category ID), and `date` (Toronto date). The date filter includes resources with a future free window of at least 30 minutes during campus hours that day. Returns `200` with an array of active resource summaries. |
+| `GET /api/resources/{id}` | Member | Returns `200` with the detail of an active resource. |
+| `GET /api/resources/{id}/availability` | Member | Requires `date`. Returns `200` with `resourceId`, `date`, and arrays named `free` and `busy`. Each interval has `startTime` and `endTime` in Toronto `HH:mm` format. |
+| `POST /api/bookings` | Member | Accepts `resourceId`, `date`, `startTime`, and `endTime`. Returns `201` and a Pending booking. An identical Pending request from the same owner returns `409` with `existingBookingId`. An overlap with an Approved booking for the same resource returns `409` with a conflict message. |
+| `GET /api/bookings/mine` | Member | Returns `200` with an array of the caller’s booking responses and effective statuses. |
+| `DELETE /api/bookings/{id}` | Owner | Takes no body. The owner can withdraw a Pending booking before its start or cancel an Approved booking at least 60 minutes before its start. Returns `204` for success and `409` if the booking state or cutoff prevents the action. |
+| `POST /api/admin/resources` | Admin | Accepts the resource write body. Returns `201` with the created resource detail. |
+| `PUT /api/admin/resources/{id}` | Admin | Accepts the resource write body. Returns `200` with the updated resource detail. |
+| `DELETE /api/admin/resources/{id}` | Admin | Takes no body. Retires an eligible resource and returns `204`. Returns `409` with a reason if a Pending booking for that resource starts in the future or an Approved booking ends in the future. |
+| `GET /api/admin/bookings` | Admin | Returns `200` with an array of booking responses that also include `ownerId` (the Identity account ID as a string). |
+| `POST /api/admin/bookings/{id}/approve` | Admin | Takes no request body. Returns `200` with the Approved booking response. An overlap returns `409` and preserves Pending. |
+| `POST /api/admin/bookings/{id}/reject` | Admin | Takes no request body. Returns `200` with the Rejected booking response. |
+| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. |
+
+## Shared payloads
+
+A **resource summary** contains `id` (integer), `name` (string), and `category` (object with integer `id` and string `name`). A **resource detail** adds `description` (string).
+
+The **resource write body** requires `name` (non-blank string), `categoryId` (positive integer from the seed), and `description` (string, empty when there is no description). The category filter and admin forms use the IDs and labels from the fixed category seed, including categories with zero active resources. [Resource category seed](../src/CampusResourceBooking.Api/Data/BookingDbContext.cs)
 
 A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `endUtc`, and `status`. Status values are `Pending`, `Approved`, `Rejected`, `Cancelled`, and `Expired`. Both owner actions produce `Cancelled`. Derive `Expired` when a request remains pending at its start. Only Approved bookings reserve time. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
 
+New bookings must start in the future, last at least 30 minutes, and fit within 08:00–20:00 on a single Toronto date. Use start-inclusive, end-exclusive intervals so back-to-back bookings do not conflict. Admin approval and rejection require a Pending booking before its start. Return `409` if the booking is no longer eligible for the action. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
+
 ## Request and response examples
+
+`POST /api/auth/token` with an example account and placeholder password.
+
+```json
+{"email":"member@example.test","password":"<synthetic-password>"}
+```
+
+`200 OK` with a placeholder JWT.
+
+```json
+{"accessToken":"<example-jwt>","expiresInSeconds":900,"roles":["Member"]}
+```
+
+`GET /api/resources?category=2` returns `200 OK` with resource summaries.
+
+```json
+[{"id":12,"name":"Study Room 2","category":{"id":2,"name":"Study room"}}]
+```
+
+`POST /api/admin/resources` and `PUT /api/admin/resources/12` use the same request shape.
+
+```json
+{"name":"Study Room 2","categoryId":2,"description":"Seats four."}
+```
+
+Both writes return the same resource detail shape as `GET /api/resources/12`.
+
+```json
+{"id":12,"name":"Study Room 2","category":{"id":2,"name":"Study room"},"description":"Seats four."}
+```
+
+A `400` response for an unknown or invalid category ID gives MVC the field and its message.
+
+```json
+{"title":"One or more validation errors occurred.","status":400,"errors":{"categoryId":["Select a valid resource category."]}}
+```
 
 `POST /api/bookings` for a local Toronto interval
 
@@ -45,13 +89,21 @@ A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `end
 {"id":42,"resourceId":12,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending"}
 ```
 
+`GET /api/admin/bookings` returns a review list with an `ownerId` on each booking.
+
+```json
+[{"id":42,"resourceId":12,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
+```
+
+`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings.
+
 `GET /api/resources/12/availability?date=2026-12-07`
 
 ```json
-{"resourceId":12,"date":"2026-12-07","free":[{"startTime":"08:00","endTime":"09:00"},{"startTime":"09:30","endTime":"20:00"}],"busy":[{"startTime":"09:00","endTime":"09:30"}]}
+{"resourceId":12,"date":"2026-12-07","free":[{"startTime":"08:00","endTime":"10:00"},{"startTime":"10:30","endTime":"20:00"}],"busy":[{"startTime":"10:00","endTime":"10:30"}]}
 ```
 
-For an existing identical Pending request, return `409` with `existingBookingId` in the Problem Details body. If the resource lock times out or is deadlocked, return `503` with a retryable flag. The readiness response uses the simpler `status` body shown above.
+For an existing Pending request from the same owner for the same resource and interval, return `409` with `existingBookingId` in the Problem Details body. Different members may each submit a Pending request for the same free interval. A conflict with an Approved booking uses `409` and omits `existingBookingId`. If the resource lock times out or is deadlocked, return `503` with a retryable flag. The readiness response uses the simpler `status` body shown above.
 
 ```json
 {"title":"A matching request is already pending","status":409,"existingBookingId":42}
@@ -60,3 +112,5 @@ For an existing identical Pending request, return `409` with `existingBookingId`
 ```json
 {"title":"Booking is temporarily unavailable","status":503,"retryable":true}
 ```
+
+For sign-in with rejected credentials, return `401` with `{"title":"Invalid email or password.","status":401}`. Use the same message for an unknown email and an incorrect password.
