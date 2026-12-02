@@ -1,6 +1,7 @@
 name: campus-resource-booking
 
 x-api-image: &api-image ${BOOKING_API_IMAGE:-campus-resource-booking-api:dev}
+x-mvc-image: &mvc-image ${BOOKING_MVC_IMAGE:-campus-resource-booking-mvc:dev}
 
 x-local-database: &local-database
   ConnectionStrings__BookingDatabase: Server=sql,1433;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5
@@ -31,10 +32,18 @@ services:
   migrate:
     image: *api-image
     pull_policy: never
-    command: ["--migrate"]
+    command: ["--initialize"]
     environment:
       <<: *local-database
       BookingDatabase__ConnectTimeoutSeconds: "60"
+      IdentitySeed__Users__0__Email: ${BOOKING_MEMBER_1_EMAIL:-}
+      IdentitySeed__Users__0__Password: ${BOOKING_MEMBER_1_PASSWORD:-}
+      IdentitySeed__Users__1__Email: ${BOOKING_MEMBER_2_EMAIL:-}
+      IdentitySeed__Users__1__Password: ${BOOKING_MEMBER_2_PASSWORD:-}
+      IdentitySeed__Users__2__Email: ${BOOKING_ADMIN_1_EMAIL:-}
+      IdentitySeed__Users__2__Password: ${BOOKING_ADMIN_1_PASSWORD:-}
+      IdentitySeed__Users__3__Email: ${BOOKING_ADMIN_2_EMAIL:-}
+      IdentitySeed__Users__3__Password: ${BOOKING_ADMIN_2_PASSWORD:-}
     depends_on:
       sql:
         condition: service_healthy
@@ -43,24 +52,51 @@ services:
     image: *api-image
     build:
       context: src/CampusResourceBooking.Api
-    environment: *local-database
+    environment:
+      <<: *local-database
+      Jwt__SigningKey: ${BOOKING_JWT_SIGNING_KEY:-}
+      IdentitySeed__RunAtStartup: "false"
     depends_on:
       migrate:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:${API_HOST_PORT:-5081}:8080"
 
+  mvc-certificate:
+    image: *mvc-image
+    pull_policy: never
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec", "install -o \"$$APP_UID\" -m 0400 /certificate.pfx /https/mvc.pfx"]
+    volumes:
+      - type: bind
+        source: ${BOOKING_MVC_HTTPS_CERTIFICATE_PATH:-./booking-mvc.pfx}
+        target: /certificate.pfx
+        read_only: true
+        bind:
+          create_host_path: false
+      - mvc-https:/https
+
   mvc:
-    image: ${BOOKING_MVC_IMAGE:-campus-resource-booking-mvc:dev}
+    image: *mvc-image
     build:
       context: src/CampusResourceBooking.Mvc
     environment:
       BookingApi__BaseUrl: http://api:8080
+      ASPNETCORE_HTTP_PORTS: ""
+      ASPNETCORE_HTTPS_PORTS: "8443"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /https/mvc.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${BOOKING_MVC_HTTPS_CERTIFICATE_PASSWORD:-}
     depends_on:
       api:
         condition: service_started
+      mvc-certificate:
+        condition: service_completed_successfully
     ports:
-      - "127.0.0.1:${MVC_HOST_PORT:-5080}:8080"
+      - "127.0.0.1:${MVC_HOST_PORT:-5080}:8443"
+    volumes:
+      - mvc-https:/https:ro
 
 volumes:
   booking-sql:
+  mvc-https:

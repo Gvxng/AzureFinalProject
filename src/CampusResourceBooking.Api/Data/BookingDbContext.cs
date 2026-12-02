@@ -1,13 +1,17 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace CampusResourceBooking.Api.Data;
 
-public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options) : DbContext(options)
+public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options) : IdentityDbContext<IdentityUser>(options)
 {
     public DbSet<ResourceCategory> ResourceCategories => Set<ResourceCategory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
+
         var categories = modelBuilder.Entity<ResourceCategory>();
         categories.Property(category => category.Name).HasMaxLength(64);
         categories.HasIndex(category => category.Name).IsUnique();

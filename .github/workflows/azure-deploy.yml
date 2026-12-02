@@ -38,12 +38,44 @@ jobs:
           MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 24)"
           export MSSQL_SA_PASSWORD
           echo "::add-mask::$MSSQL_SA_PASSWORD"
+          export BOOKING_JWT_SIGNING_KEY="$(openssl rand -hex 32)"
+          for account in MEMBER_1 MEMBER_2 ADMIN_1 ADMIN_2; do
+            export "BOOKING_${account}_EMAIL=${account,,}@example.test"
+            export "BOOKING_${account}_PASSWORD=Aa1!$(openssl rand -hex 24)"
+          done
+          umask 077
+          export BOOKING_MVC_HTTPS_CERTIFICATE_PATH="$RUNNER_TEMP/booking-mvc.pfx"
+          export BOOKING_MVC_HTTPS_CERTIFICATE_PASSWORD="$(openssl rand -hex 24)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost' -keyout "$RUNNER_TEMP/booking-mvc.key" \
+            -out "$RUNNER_TEMP/booking-mvc.crt" 2>/dev/null
+          openssl pkcs12 -export -inkey "$RUNNER_TEMP/booking-mvc.key" -in "$RUNNER_TEMP/booking-mvc.crt" \
+            -out "$BOOKING_MVC_HTTPS_CERTIFICATE_PATH" -passout env:BOOKING_MVC_HTTPS_CERTIFICATE_PASSWORD
           trap 'docker compose down --volumes' EXIT
           docker compose up --build --detach
           curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --max-time 10 \
             http://localhost:5081/health/ready | jq -e '.status == "ready"'
-          curl --fail --silent --show-error http://localhost:5080/ \
+          mvc_url=https://localhost:5080
+          mvc_curl=(curl --fail --silent --show-error --cacert "$RUNNER_TEMP/booking-mvc.crt")
+          "${mvc_curl[@]}" --retry 12 --retry-delay 5 --retry-all-errors --max-time 10 "$mvc_url/" \
             | grep -F 'Booking API and database are ready.' > /dev/null
+
+          verify_sign_in() {
+            local role="$1" email="$2" password="$3" html token status
+            local cookies="$RUNNER_TEMP/booking-$role.cookies"
+            html=$("${mvc_curl[@]}" --cookie-jar "$cookies" "$mvc_url/Account/Login")
+            token=$(sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$html")
+            test -n "$token"
+            status=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" --output /dev/null \
+              --write-out '%{http_code}' --data-urlencode "Email=$email" --data-urlencode "Password=$password" \
+              --data-urlencode "__RequestVerificationToken=$token" "$mvc_url/Account/Login")
+            test "$status" = 302
+            "${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Account/$role" \
+              | grep -F "<h1>$role access</h1>" > /dev/null
+          }
+
+          verify_sign_in Member "$BOOKING_MEMBER_1_EMAIL" "$BOOKING_MEMBER_1_PASSWORD"
+          verify_sign_in Admin "$BOOKING_ADMIN_1_EMAIL" "$BOOKING_ADMIN_1_PASSWORD"
 
   deploy:
     name: Deploy to Azure App Service
