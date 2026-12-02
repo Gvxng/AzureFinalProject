@@ -1,0 +1,63 @@
+using System.Security.Cryptography;
+using CampusResourceBooking.Api.Controllers;
+using CampusResourceBooking.Api.Data;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace CampusResourceBooking.Tests;
+
+public sealed class AuthApiFactory : WebApplicationFactory<AuthController>
+{
+    private readonly string databaseName = Guid.NewGuid().ToString();
+
+    public const string Issuer = "BookingApiTests";
+    public const string Audience = "BookingMvcTests";
+
+    public string SigningKey { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    public IReadOnlyList<SeedAccount> Accounts { get; } =
+    [
+        CreateAccount("member-one@example.test", "Member"),
+        CreateAccount("member-two@example.test", "Member"),
+        CreateAccount("admin-one@example.test", "Admin"),
+        CreateAccount("admin-two@example.test", "Admin")
+    ];
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            var settings = new Dictionary<string, string?>
+            {
+                ["Jwt:Issuer"] = Issuer,
+                ["Jwt:Audience"] = Audience,
+                ["Jwt:SigningKey"] = SigningKey
+            };
+
+            for (var index = 0; index < Accounts.Count; index++)
+            {
+                var account = Accounts[index];
+                settings[$"IdentitySeed:Users:{index}:Email"] = account.Email;
+                settings[$"IdentitySeed:Users:{index}:Password"] = account.Password;
+                settings[$"IdentitySeed:Users:{index}:Role"] = account.Role;
+            }
+
+            configuration.AddInMemoryCollection(settings);
+        });
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IDbContextOptionsConfiguration<BookingDbContext>>();
+            services.AddDbContext<BookingDbContext>(options => options.UseInMemoryDatabase(databaseName));
+        });
+    }
+
+    public static SeedAccount CreateAccount(string email, string role) =>
+        new() { Email = email, Role = role, Password = $"Aa1!{Convert.ToHexString(RandomNumberGenerator.GetBytes(16))}" };
+}

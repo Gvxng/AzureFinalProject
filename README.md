@@ -4,7 +4,7 @@ Campus Resource Booking is a web application for reserving campus classrooms, st
 
 Members will be able to browse the catalog, check availability, request a time, and track or cancel their own bookings. Admins will manage the catalog, approve or reject requests, and view bookings on a weekly calendar. The booking rules allow back-to-back reservations and prevent overlapping approved bookings for the same resource.
 
-The current build runs MVC, WebAPI, and SQL Server together. Its home page calls the API to verify that the database migrations have run and the resource category table contains data.
+The current build runs MVC, WebAPI, and SQL Server together. Its home page checks API and database readiness. The MVC sign-in flow verifies configured Member and Admin accounts through the API and opens role-authorized pages.
 
 ## Solution layout
 
@@ -14,9 +14,21 @@ The current build runs MVC, WebAPI, and SQL Server together. Its home page calls
 
 Install Git and a .NET 10 SDK. The solution accepts SDK 10.0.100 or a newer .NET 10 feature band. Open `CampusResourceBooking.slnx` in Visual Studio Community 2026 with the **ASP.NET and web development** workload. See the [API contract](docs/api-contract.md) for the project boundaries and upcoming endpoints.
 
+## Configure sign-in
+
+The API reads these settings from development user secrets or environment variables. Configure four distinct synthetic email addresses, for example `member-one@example.test`. Identity requires passwords with at least six characters, including uppercase, lowercase, a digit, and a non-alphanumeric character. Use a different strong password for each account.
+
+| Configuration | Value |
+| --- | --- |
+| `Jwt:SigningKey` | A randomly generated secret of at least 32 UTF-8 bytes. |
+| `Jwt:Issuer`, `Jwt:Audience` | Default to `CampusResourceBooking.Api` and `CampusResourceBooking.Mvc`. |
+| `IdentitySeed:Users:<index>:Email`, `IdentitySeed:Users:<index>:Password` | Supply an email and password at each index from 0 through 3. Slots 0 and 1 default to Member. Slots 2 and 3 default to Admin. The role key is `IdentitySeed:Users:<index>:Role`. |
+
+Use double underscores for environment variables, for example `IdentitySeed__Users__0__Password`. The API provisions accounts at startup after the schema migration. Existing accounts keep their passwords when the same seed configuration runs again.
+
 ## Run the container stack
 
-Install Docker Desktop with Linux containers and Docker Compose on an x86-64 host. On Windows, use the WSL 2 backend. The first time you run the project on a computer, copy `.env.example` to `.env` if it does not already exist. Set a unique local `MSSQL_SA_PASSWORD` that meets SQL Server’s complexity rules. Keep the value inside single quotes so Compose treats dollar signs literally. Compose reads the saved password on later runs. Keep the same password while using the same SQL volume.
+Install Docker Desktop with Linux containers and Docker Compose on an x86-64 host. On Windows, use the WSL 2 backend. The first time you run the project on a computer, copy `.env.example` to `.env` if it does not already exist. Fill in the JWT signing key, four synthetic accounts, and a unique local `MSSQL_SA_PASSWORD` that meets SQL Server’s complexity rules. Keep secrets inside single quotes so Compose treats dollar signs literally. Keep the same SQL password while using the same SQL volume.
 
 Start the stack from the solution directory.
 
@@ -31,12 +43,20 @@ docker compose ps -a
 
 SQL must pass a query health check before the `migrate` service applies the schema and reference data. The API starts after migrations succeed. The default host ports bind to localhost and use HTTP for the readiness slice. For host HTTPS debugging, use the Visual Studio profiles below. Keep `.env` local. Set `BOOKING_API_IMAGE` and `BOOKING_MVC_IMAGE` to choose image names and version tags.
 
+To sign in with the containerized MVC app, export a trusted localhost development certificate as a PFX, set its host path and export password in `.env`, and add the HTTPS override. Open `https://localhost:7080`.
+
+```powershell
+dotnet dev-certs https --trust
+dotnet dev-certs https --export-path ./booking-mvc.pfx --password '<certificate-export-password>'
+docker compose -f compose.yaml -f compose.https.yaml up --build -d
+```
+
 Inspect startup with `docker compose logs migrate api`. Use `docker compose down` to stop the stack and keep the SQL volume.
 
 ## Debug with Visual Studio Community 2026
 
 1. Start the local database with `docker compose up -d sql` and wait for it to be healthy.
-2. In Visual Studio, open **Manage User Secrets** for the API project. Set `ConnectionStrings:BookingDatabase` to `Server=localhost,14333;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5`. If you changed `SQL_HOST_PORT`, use that port in the connection string. Set `BookingDatabase:LocalPassword` to the password contents from `.env`, excluding the surrounding quotes.
+2. In Visual Studio, open **Manage User Secrets** for the API project. Add the sign-in configuration above. Set `ConnectionStrings:BookingDatabase` to `Server=localhost,14333;Database=CampusResourceBooking;User Id=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5`. If you changed `SQL_HOST_PORT`, use that port in the connection string. Set `BookingDatabase:LocalPassword` to the password contents from `.env`, excluding the surrounding quotes. On Windows, you can instead use SQL Server LocalDB with `Server=(localdb)\MSSQLLocalDB;Database=CampusResourceBooking;Integrated Security=True;Encrypt=True;TrustServerCertificate=True` and leave `BookingDatabase:LocalPassword` unset.
 3. Trust the local HTTPS certificate and apply the migrations from the solution directory.
 
    ```powershell
@@ -47,7 +67,7 @@ Inspect startup with `docker compose logs migrate api`. Use `docker compose down
 
 4. Select **API and MVC (HTTPS)** and press **F5**. If the shared profile is unavailable, configure both projects to start using their HTTPS profiles. MVC opens at `https://localhost:7130` and calls `https://localhost:7140/health/ready`.
 
-Deployments supply the complete `ConnectionStrings:BookingDatabase` through configuration and run migrations as a separate step. Give the API runtime identity read access to the resource categories and `__EFMigrationsHistory` tables so it can check readiness.
+Select **Sign in**, then use **Member access** or **Admin access** to verify API authorization. The MVC instance keeps authentication sessions in memory. An instance restart clears its sessions.
 
 ## Deploy to Azure
 
@@ -60,4 +80,4 @@ dotnet build CampusResourceBooking.slnx
 dotnet test CampusResourceBooking.slnx
 ```
 
-The xUnit tests exercise the MVC page’s ready and unavailable responses. The full Compose smoke check is the MVC page showing **Booking API and database are ready** against the running SQL Server.
+The xUnit tests exercise readiness, Identity initialization, JWT authorization, and the MVC sign-in and sign-out flow. The Compose smoke check verifies that the MVC home page reports readiness against SQL Server.

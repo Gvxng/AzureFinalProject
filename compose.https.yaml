@@ -1,0 +1,13 @@
+services:
+  mvc:
+    environment:
+      ASPNETCORE_HTTPS_PORTS: "8443"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /https/mvc.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${BOOKING_MVC_HTTPS_CERTIFICATE_PASSWORD:?Set the local HTTPS certificate password}
+    ports:
+      - "127.0.0.1:${MVC_HTTPS_HOST_PORT:-7080}:8443"
+    volumes:
+      - type: bind
+        source: ${BOOKING_MVC_HTTPS_CERTIFICATE_PATH:?Set the local HTTPS certificate path}
+        target: /https/mvc.pfx
+        read_only: true

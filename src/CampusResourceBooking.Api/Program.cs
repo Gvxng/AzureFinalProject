@@ -1,6 +1,13 @@
+using System.Security.Claims;
+using System.Text;
 using CampusResourceBooking.Api.Data;
+using CampusResourceBooking.Api.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 var migrate = args is ["--migrate"];
 var builder = WebApplication.CreateBuilder(migrate ? [] : args);
@@ -27,6 +34,41 @@ if (!string.IsNullOrWhiteSpace(connectionString) &&
 builder.Services.AddControllers();
 builder.Services.AddDbContext<BookingDbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("booking-database");
+builder.Services.AddIdentityCore<IdentityUser>(options => options.User.RequireUniqueEmail = true)
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<BookingDbContext>()
+    .AddSignInManager();
+builder.Services.Configure<IdentitySeedOptions>(builder.Configuration.GetSection(IdentitySeedOptions.SectionName));
+builder.Services.AddScoped<IdentityInitializer>();
+
+builder.Services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName)
+    .Validate(options => !string.IsNullOrWhiteSpace(options.Issuer) &&
+        !string.IsNullOrWhiteSpace(options.Audience) && !string.IsNullOrWhiteSpace(options.SigningKey) &&
+        Encoding.UTF8.GetByteCount(options.SigningKey) >= 32,
+        "Configure Jwt:Issuer, Jwt:Audience, and Jwt:SigningKey (at least 32 UTF-8 bytes).");
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
+    {
+        bearer.MapInboundClaims = false;
+        bearer.IncludeErrorDetails = false;
+        bearer.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = JwtTokenService.SigningKey(jwt.Value),
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Value.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Value.Audience,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero,
+            RoleClaimType = ClaimTypes.Role
+        };
+    });
+builder.Services.AddAuthorization();
 
 var app = builder.Build();
 if (migrate)
@@ -42,5 +84,14 @@ if (migrate)
     return;
 }
 
+_ = app.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<IdentityInitializer>().InitializeAsync();
+}
+
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 app.Run();

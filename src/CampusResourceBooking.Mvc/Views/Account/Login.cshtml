@@ -1,0 +1,18 @@
+@model CampusResourceBooking.Mvc.Models.LoginForm
+
+<h1>Sign in</h1>
+<form asp-controller="Account" asp-action="Login" method="post">
+    <div asp-validation-summary="ModelOnly" role="alert"></div>
+    <input asp-for="ReturnUrl" type="hidden" />
+    <p>
+        <label asp-for="Email"></label>
+        <input asp-for="Email" autocomplete="username" />
+        <span asp-validation-for="Email"></span>
+    </p>
+    <p>
+        <label asp-for="Password"></label>
+        <input asp-for="Password" autocomplete="current-password" />
+        <span asp-validation-for="Password"></span>
+    </p>
+    <button type="submit">Sign in</button>
+</form>

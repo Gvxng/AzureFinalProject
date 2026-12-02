@@ -38,6 +38,11 @@ jobs:
           MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 24)"
           export MSSQL_SA_PASSWORD
           echo "::add-mask::$MSSQL_SA_PASSWORD"
+          export BOOKING_JWT_SIGNING_KEY="$(openssl rand -hex 32)"
+          for account in MEMBER_1 MEMBER_2 ADMIN_1 ADMIN_2; do
+            export "BOOKING_${account}_EMAIL=${account,,}@example.test"
+            export "BOOKING_${account}_PASSWORD=Aa1!$(openssl rand -hex 24)"
+          done
           trap 'docker compose down --volumes' EXIT
           docker compose up --build --detach
           curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --max-time 10 \
