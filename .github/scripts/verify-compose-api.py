@@ -1,4 +1,5 @@
-"""Run against the disposable Compose stack configured by the CI smoke job."""
+"""Verify the API against the disposable Compose stack created by CI."""
+import argparse
 import concurrent.futures
 import datetime
 import json
@@ -57,6 +58,20 @@ def sql(query):
     return subprocess.check_output(sql_command(query), text=True, timeout=15).strip()
 
 
+def verify_catalog(token):
+    # Repeat initialization must preserve seeded rows and admin edits.
+    sql("UPDATE Resources SET Name = N'Study Room 2 (edited)', IsRetired = 1 WHERE Id = 10;")
+    subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", "migrate"], check=True, timeout=90)
+    result = sql("""
+        SELECT CONCAT(COUNT(*), '|', MAX(CASE WHEN Id = 10 THEN Name END), '|',
+            MAX(CASE WHEN Id = 10 THEN CAST(IsRetired AS int) END)) FROM Resources;
+    """)
+    assert result == "20|Study Room 2 (edited)|1", result
+    assert len(request("/api/resources", 200, token=token)) == 19
+    request("/api/resources/10", 404, token=token)
+    print("Repeat initialization preserved catalog edits and retirement.")
+
+
 def booking_payload(resource_id, start="09:00", end="09:30"):
     return {"resourceId": resource_id, "date": BOOKING_DATE, "startTime": start, "endTime": end}
 
@@ -91,6 +106,7 @@ def verify_lock_timeout(token):
 def main():
     member_one = sign_in("MEMBER_1")
     token = member_one["accessToken"]
+    verify_catalog(token)
     member_two = sign_in("MEMBER_2")
     other_token = member_two["accessToken"]
     admin_token = sign_in("ADMIN_1")["accessToken"]
@@ -155,5 +171,23 @@ def main():
     print("Booking checks passed against SQL Server.")
 
 
+def verify_sql_outage():
+    token = sign_in("MEMBER_1")["accessToken"]
+    # This mode runs last. The CI cleanup removes the disposable stack after the outage.
+    subprocess.run(["docker", "compose", "stop", "sql"], check=True, timeout=30)
+    history_error = request("/api/bookings/mine", 500, token=token)
+    creation_error = create(token, booking_payload(12), 500)
+    for problem in (history_error, creation_error):
+        assert problem["status"] == 500 and problem["title"]
+        assert not problem.get("detail")
+    print("Both booking endpoints returned Problem Details with SQL Server stopped.")
+
+
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sql-outage", action="store_true", help="Stop SQL for the final outage check")
+    options = parser.parse_args()
+    if options.sql_outage:
+        verify_sql_outage()
+    else:
+        main()

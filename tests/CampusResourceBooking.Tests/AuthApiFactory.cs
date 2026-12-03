@@ -1,6 +1,9 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using CampusResourceBooking.Api.Controllers;
 using CampusResourceBooking.Api.Data;
+using CampusResourceBooking.Api.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -74,6 +77,18 @@ public sealed class AuthApiFactory : WebApplicationFactory<AuthController>, IAsy
             services.RemoveAll<IDbContextOptionsConfiguration<BookingDbContext>>();
             services.AddDbContext<BookingDbContext>(options => options.UseInMemoryDatabase(databaseName));
         });
+    }
+
+    public async Task<HttpClient> CreateSignedInClientAsync(int accountIndex)
+    {
+        var client = CreateClient();
+        var account = Accounts[accountIndex];
+        using var response = await client.PostAsJsonAsync("/api/auth/token",
+            new TokenRequest { Email = account.Email, Password = account.Password });
+        response.EnsureSuccessStatusCode();
+        var token = await response.Content.ReadFromJsonAsync<TokenResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
+        return client;
     }
 
     public static SeedAccount CreateAccount(string email, string role) =>

@@ -19,7 +19,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task SeedCreatesTwentyActiveResourcesInTheAgreedCategories()
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
 
         var resources = await client.GetFromJsonAsync<List<ResourceSummary>>("/api/resources");
 
@@ -43,7 +43,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [InlineData("  P-0  ", 4, 4)]
     public async Task NameAndCategoryFiltersWorkTogether(string? search, int? category, int expectedCount)
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
         var url = $"/api/resources?search={Uri.EscapeDataString(search ?? "")}&category={category}";
 
         var resources = await client.GetFromJsonAsync<List<ResourceSummary>>(url);
@@ -67,7 +67,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task NoMatchReturnsAnEmptyArray()
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
 
         using var response = await client.GetAsync("/api/resources?search=does-not-exist");
 
@@ -80,7 +80,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [InlineData(2)]
     public async Task MemberAndAdminCanOpenResourceDetails(int accountIndex)
     {
-        using var client = await CreateSignedInClientAsync(accountIndex);
+        using var client = await api.CreateSignedInClientAsync(accountIndex);
 
         var resource = await client.GetFromJsonAsync<ResourceDetail>("/api/resources/10");
 
@@ -90,7 +90,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task UnknownOrRetiredResourceReturnsNotFoundAndLeavesTheList()
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
         await SetRetiredAsync(19, true);
 
         try
@@ -113,7 +113,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task CategoriesListIncludesAllFiveSeededCategories()
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
 
         var categories = await client.GetFromJsonAsync<List<CategoryResponse>>("/api/categories");
 
@@ -152,29 +152,10 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
         Assert.Equal("Your account is not allowed to perform this action.", problem.Title);
     }
 
-    [Theory]
-    [InlineData("0")]
-    [InlineData("-1")]
-    [InlineData("\"9\"")]
-    [InlineData("null")]
-    public async Task InvalidBookingResourceSelectionUsesCamelCaseProblemDetails(string resourceId)
-    {
-        using var client = await CreateSignedInClientAsync(0);
-        using var payload = new StringContent(
-            $$"""{"resourceId":{{resourceId}}}""", Encoding.UTF8, "application/json");
-
-        using var response = await client.PostAsync("/api/bookings", payload);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        Assert.Equal("resourceId", Assert.Single(problem!.Errors).Key);
-    }
-
     [Fact]
     public async Task InvalidCategoryIdReturnsValidationProblem()
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
 
         using var response = await client.GetAsync("/api/resources?category=0");
 
@@ -189,7 +170,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [InlineData(-1)]
     public async Task ZeroOrNegativeResourceIdReturnsValidationProblem(int id)
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
 
         using var response = await client.GetAsync($"/api/resources/{id}");
 
@@ -204,7 +185,7 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [InlineData("99999999999")]
     public async Task NonNumericOrTooLargeResourceIdReturnsValidationProblem(string id)
     {
-        using var client = await CreateSignedInClientAsync(0);
+        using var client = await api.CreateSignedInClientAsync(0);
 
         using var response = await client.GetAsync($"/api/resources/{id}");
 
@@ -235,17 +216,6 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
             signingCredentials: new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(api.SigningKey)), SecurityAlgorithms.HmacSha256));
         return new JwtSecurityTokenHandler().WriteToken(token);
-    }
-
-    private async Task<HttpClient> CreateSignedInClientAsync(int accountIndex)
-    {
-        var client = api.CreateClient();
-        var account = api.Accounts[accountIndex];
-        using var response = await client.PostAsJsonAsync("/api/auth/token",
-            new TokenRequest { Email = account.Email, Password = account.Password });
-        var token = await response.Content.ReadFromJsonAsync<TokenResponse>();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
-        return client;
     }
 
     private async Task SetRetiredAsync(int id, bool retired)

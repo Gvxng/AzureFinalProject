@@ -117,6 +117,8 @@ if (databaseCommand is not null)
 
 _ = app.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
 
+app.UseExceptionHandler(handler => handler.Run(context =>
+    TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError).ExecuteAsync(context)));
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
