@@ -180,6 +180,22 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
         Assert.Equal(["The resource ID must be a positive integer."], problem!.Errors["id"]);
     }
 
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("99999999999")]
+    public async Task NonNumericOrTooLargeResourceIdReturnsValidationProblem(string id)
+    {
+        using var client = await CreateSignedInClientAsync(0);
+
+        using var response = await client.GetAsync($"/api/resources/{id}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Equal(400, problem!.Status);
+        Assert.NotEmpty(problem.Errors["id"]);
+    }
+
     private static async Task<ProblemDetails> ReadProblemAsync(HttpResponseMessage response)
     {
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);

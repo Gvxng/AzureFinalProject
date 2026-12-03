@@ -40,11 +40,13 @@ public sealed class ResourcesController(BookingDbContext context) : ControllerBa
     }
 
     // GET /api/resources/12
-    [HttpGet("resources/{id:int}")]
+    // No :int route constraint: a nonnumeric or too-large ID must reach model binding,
+    // so [ApiController] can return 400 with Problem Details instead of an empty 404.
+    [HttpGet("resources/{id}")]
     public async Task<ActionResult<ResourceDetail>> GetResource(
         [Range(1, int.MaxValue, ErrorMessage = "The resource ID must be a positive integer.")] int id)
     {
-        // [ApiController] returns 400 with Problem Details before this runs when the ID is 0 or negative.
+        // [ApiController] returns 400 with Problem Details before this runs when the ID is invalid.
         var resource = await context.Resources
             .Where(resource => resource.Id == id && !resource.IsRetired)
             .Select(resource => new ResourceDetail(resource.Id, resource.Name,

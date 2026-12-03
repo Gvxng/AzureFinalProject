@@ -4,6 +4,7 @@ using CampusResourceBooking.Mvc.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CampusResourceBooking.Mvc.Controllers;
 
@@ -23,7 +24,14 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
 
         model.Categories = categories;
 
-        // Invalid filters (for example category=abc or category=0): stay on the page and show the message.
+        // A positive ID that is not one of the loaded categories (for example category=999) is also invalid.
+        if (model.Category is int categoryId && ModelState.GetFieldValidationState(nameof(model.Category)) != ModelValidationState.Invalid
+            && !categories.Any(category => category.Id == categoryId))
+        {
+            ModelState.AddModelError(nameof(model.Category), "Select a valid category.");
+        }
+
+        // Invalid filters (for example category=abc, 0, or 999): stay on the page and show the message.
         if (!ModelState.IsValid)
         {
             return View(model);

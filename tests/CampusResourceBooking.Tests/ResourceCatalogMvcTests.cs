@@ -57,6 +57,7 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [Theory]
     [InlineData("abc", "The value &#x27;abc&#x27; is not valid for Category.")]
     [InlineData("0", "Select a valid category.")]
+    [InlineData("999", "Select a valid category.")]
     public async Task InvalidCategoryStaysOnTheCatalogWithAVisibleError(string category, string expectedMessage)
     {
         using var mvc = CreateMvc();
