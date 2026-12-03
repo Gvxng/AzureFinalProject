@@ -26,19 +26,7 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
             Content = JsonContent.Create(new { email, password })
         };
         using var response = await SendAsync(request, cancellationToken);
-        if (response?.StatusCode != HttpStatusCode.OK)
-        {
-            return (response?.StatusCode ?? HttpStatusCode.ServiceUnavailable, null);
-        }
-
-        try
-        {
-            return (HttpStatusCode.OK, await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken));
-        }
-        catch (JsonException)
-        {
-            return (HttpStatusCode.ServiceUnavailable, null);
-        }
+        return await ReadJsonAsync<TokenResponse>(response, cancellationToken);
     }
 
     public Task<HttpStatusCode> CheckMemberAccessAsync(CancellationToken cancellationToken) =>
@@ -80,6 +68,13 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
     private async Task<(HttpStatusCode Status, T? Value)> GetJsonAsync<T>(string path, CancellationToken cancellationToken)
     {
         using var response = await SendWithTokenAsync(path, cancellationToken);
+        return await ReadJsonAsync<T>(response, cancellationToken);
+    }
+
+    // Shared response reader: a missing response or an unreadable body counts as 503 Service Unavailable.
+    private static async Task<(HttpStatusCode Status, T? Value)> ReadJsonAsync<T>(
+        HttpResponseMessage? response, CancellationToken cancellationToken)
+    {
         if (response?.StatusCode != HttpStatusCode.OK)
         {
             return (response?.StatusCode ?? HttpStatusCode.ServiceUnavailable, default);
@@ -87,7 +82,8 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
         try
         {
-            return (HttpStatusCode.OK, await response.Content.ReadFromJsonAsync<T>(cancellationToken));
+            var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+            return value is null ? (HttpStatusCode.ServiceUnavailable, default) : (HttpStatusCode.OK, value);
         }
         catch (JsonException)
         {

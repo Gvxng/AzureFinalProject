@@ -1,10 +1,15 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace CampusResourceBooking.Tests;
@@ -27,29 +32,6 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
         Assert.Equal(2, counts["Lab"]);
         Assert.Equal(4, counts["Projector"]);
         Assert.Equal(2, counts["Audiovisual kit"]);
-    }
-
-    [Fact]
-    public async Task RepeatingTheSeedKeepsExistingResourcesAndRetirementStatus()
-    {
-        await using var scope = api.Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        var resource = await context.Resources.SingleAsync(resource => resource.Id == 20);
-        resource.IsRetired = true;
-        await context.SaveChangesAsync();
-
-        try
-        {
-            await context.Database.EnsureCreatedAsync();
-
-            context.ChangeTracker.Clear();
-            Assert.Equal(20, await context.Resources.CountAsync());
-            Assert.True((await context.Resources.SingleAsync(resource => resource.Id == 20)).IsRetired);
-        }
-        finally
-        {
-            await SetRetiredAsync(20, false);
-        }
     }
 
     [Theory]
@@ -143,13 +125,31 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
     [InlineData("/api/resources")]
     [InlineData("/api/resources/1")]
     [InlineData("/api/categories")]
-    public async Task CatalogRequiresSignIn(string path)
+    public async Task CatalogRequiresSignInAndReturnsProblemDetails(string path)
     {
         using var client = api.CreateClient();
 
         using var response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("Bearer", Assert.Single(response.Headers.WwwAuthenticate).Scheme);
+        var problem = await ReadProblemAsync(response);
+        Assert.Equal(401, problem.Status);
+        Assert.Equal("Sign in to access this resource.", problem.Title);
+    }
+
+    [Fact]
+    public async Task SignedInAccountWithoutCampusRoleIsForbiddenWithProblemDetails()
+    {
+        using var client = api.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateTokenWithoutRole());
+
+        using var response = await client.GetAsync("/api/resources");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await ReadProblemAsync(response);
+        Assert.Equal(403, problem.Status);
+        Assert.Equal("Your account is not allowed to perform this action.", problem.Title);
     }
 
     [Fact]
@@ -161,6 +161,45 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Equal(["Select a valid resource category."], problem!.Errors["category"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ZeroOrNegativeResourceIdReturnsValidationProblem(int id)
+    {
+        using var client = await CreateSignedInClientAsync(0);
+
+        using var response = await client.GetAsync($"/api/resources/{id}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Equal(["The resource ID must be a positive integer."], problem!.Errors["id"]);
+    }
+
+    private static async Task<ProblemDetails> ReadProblemAsync(HttpResponseMessage response)
+    {
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        return Assert.IsType<ProblemDetails>(problem);
+    }
+
+    // A correctly signed token for an account that has neither the Member nor the Admin role.
+    private string CreateTokenWithoutRole()
+    {
+        var now = DateTime.UtcNow;
+        var token = new JwtSecurityToken(
+            issuer: AuthApiFactory.Issuer,
+            audience: AuthApiFactory.Audience,
+            claims: [new Claim(ClaimTypes.NameIdentifier, "account-without-role")],
+            notBefore: now.AddMinutes(-1),
+            expires: now.AddMinutes(10),
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(api.SigningKey)), SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
     private async Task<HttpClient> CreateSignedInClientAsync(int accountIndex)

@@ -4,21 +4,26 @@
 
 <form asp-action="Index" method="get" class="filters">
     <p>
-        <label for="search">Name</label>
-        <input id="search" name="search" value="@Model.Search" maxlength="100" placeholder="e.g. Study Room" />
+        <label asp-for="Search"></label>
+        <input asp-for="Search" maxlength="100" placeholder="e.g. Study Room" />
+        <span asp-validation-for="Search" class="field-error"></span>
     </p>
     <p>
-        <label for="category">Category</label>
-        <select id="category" name="category"
-                asp-items="@(new SelectList(Model.Categories, "Id", "Name", Model.Category))">
+        <label asp-for="Category"></label>
+        <select asp-for="Category" asp-items="@(new SelectList(Model.Categories, "Id", "Name"))">
             <option value="">All categories</option>
         </select>
+        <span asp-validation-for="Category" class="field-error"></span>
     </p>
     <button type="submit">Search</button>
     <a asp-action="Index">Clear filters</a>
 </form>
 
-@if (Model.Resources.Count == 0)
+@if (!ViewData.ModelState.IsValid)
+{
+    <p role="alert">Correct the filters above, then search again.</p>
+}
+else if (Model.Resources.Count == 0)
 {
     <p role="status">No active resources match your search. Try another name or category.</p>
 }

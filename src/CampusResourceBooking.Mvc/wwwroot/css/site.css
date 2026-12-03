@@ -27,6 +27,10 @@ main {
     margin: 0;
 }
 
+.field-error {
+    color: #b42318;
+}
+
 table {
     width: 100%;
     border-collapse: collapse;

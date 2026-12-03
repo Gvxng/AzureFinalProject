@@ -13,7 +13,7 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
 {
     // GET /Resources?search=room&category=2
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, int? category, CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(ResourceCatalogViewModel model, CancellationToken cancellationToken)
     {
         var (categoriesStatus, categories) = await bookingApi.GetCategoriesAsync(cancellationToken);
         if (categories is null)
@@ -21,19 +21,22 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
             return await ApiFailureAsync(categoriesStatus);
         }
 
-        var (status, resources) = await bookingApi.GetResourcesAsync(search, category, cancellationToken);
+        model.Categories = categories;
+
+        // Invalid filters (for example category=abc or category=0): stay on the page and show the message.
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var (status, resources) = await bookingApi.GetResourcesAsync(model.Search, model.Category, cancellationToken);
         if (resources is null)
         {
             return await ApiFailureAsync(status);
         }
 
-        return View(new ResourceCatalogViewModel
-        {
-            Search = search,
-            Category = category,
-            Categories = categories,
-            Resources = resources
-        });
+        model.Resources = resources;
+        return View(model);
     }
 
     // GET /Resources/Details/12

@@ -54,6 +54,27 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
         Assert.Contains("<option selected=\"selected\" value=\"2\">Study room</option>", html);
     }
 
+    [Theory]
+    [InlineData("abc", "The value &#x27;abc&#x27; is not valid for Category.")]
+    [InlineData("0", "Select a valid category.")]
+    public async Task InvalidCategoryStaysOnTheCatalogWithAVisibleError(string category, string expectedMessage)
+    {
+        using var mvc = CreateMvc();
+        using var browser = CreateBrowser(mvc);
+        await SignInAsync(browser, 0);
+
+        using var response = await browser.GetAsync($"/Resources?search=study&category={category}");
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<h1>Resource catalog</h1>", html);
+        Assert.Contains(expectedMessage, html);
+        Assert.Contains("Correct the filters above, then search again.", html);
+        Assert.Contains("value=\"study\"", html);
+        Assert.Contains("<option value=\"2\">Study room</option>", html);
+        Assert.DoesNotContain("Study Room 1", html);
+    }
+
     [Fact]
     public async Task NoMatchShowsAHelpfulEmptyMessage()
     {

@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+
 namespace CampusResourceBooking.Mvc.Models;
 
 public sealed record ResourceCategory(int Id, string Name);
@@ -8,8 +11,19 @@ public sealed record ResourceDetail(int Id, string Name, ResourceCategory Catego
 
 public sealed class ResourceCatalogViewModel
 {
-    public string? Search { get; init; }
-    public int? Category { get; init; }
-    public List<ResourceCategory> Categories { get; init; } = [];
-    public List<ResourceSummary> Resources { get; init; } = [];
+    // Filters come from the query string and are validated server-side.
+    [Display(Name = "Name")]
+    [StringLength(100, ErrorMessage = "Search text cannot be longer than 100 characters.")]
+    public string? Search { get; set; }
+
+    [Display(Name = "Category")]
+    [Range(1, int.MaxValue, ErrorMessage = "Select a valid category.")]
+    public int? Category { get; set; }
+
+    // Filled by the controller from the API, never from the request.
+    [BindNever]
+    public List<ResourceCategory> Categories { get; set; } = [];
+
+    [BindNever]
+    public List<ResourceSummary> Resources { get; set; } = [];
 }

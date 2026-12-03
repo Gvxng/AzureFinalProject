@@ -15,7 +15,8 @@ public sealed class ResourcesController(BookingDbContext context) : ControllerBa
     // GET /api/resources?search=room&category=2
     [HttpGet("resources")]
     public async Task<ActionResult<List<ResourceSummary>>> GetResources(
-        [StringLength(100)] string? search, [Range(1, int.MaxValue)] int? category)
+        [StringLength(100, ErrorMessage = "Search text cannot be longer than 100 characters.")] string? search,
+        [Range(1, int.MaxValue, ErrorMessage = "Select a valid resource category.")] int? category)
     {
         // Build the query first; it runs in the database at ToListAsync().
         IQueryable<Resource> query = context.Resources.Where(resource => !resource.IsRetired);
@@ -40,8 +41,10 @@ public sealed class ResourcesController(BookingDbContext context) : ControllerBa
 
     // GET /api/resources/12
     [HttpGet("resources/{id:int}")]
-    public async Task<ActionResult<ResourceDetail>> GetResource(int id)
+    public async Task<ActionResult<ResourceDetail>> GetResource(
+        [Range(1, int.MaxValue, ErrorMessage = "The resource ID must be a positive integer.")] int id)
     {
+        // [ApiController] returns 400 with Problem Details before this runs when the ID is 0 or negative.
         var resource = await context.Resources
             .Where(resource => resource.Id == id && !resource.IsRetired)
             .Select(resource => new ResourceDetail(resource.Id, resource.Name,

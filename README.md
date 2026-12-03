@@ -76,4 +76,4 @@ dotnet build CampusResourceBooking.slnx
 dotnet test CampusResourceBooking.slnx
 ```
 
-The xUnit tests exercise readiness, Identity initialization, JWT authorization, the MVC sign-in and sign-out flow, and the resource catalog list, details, and name and category filters. The Compose smoke check verifies database readiness and signs in through MVC over HTTPS with one account from each role.
+The xUnit tests exercise readiness, Identity initialization, JWT authorization, the MVC sign-in and sign-out flow, and the resource catalog list, details, and name and category filters. The Compose smoke check verifies database readiness and signs in through MVC over HTTPS with one account from each role. It also edits and retires a seeded resource in SQL Server, reruns `--initialize`, and checks that all 20 rows, the edit, and the retirement status remain.

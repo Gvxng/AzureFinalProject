@@ -78,6 +78,20 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             ClockSkew = TimeSpan.Zero,
             RoleClaimType = ClaimTypes.Role
         };
+
+        // Keep the 401 and 403 statuses, but answer with Problem Details like the other API errors.
+        bearer.Events = new JwtBearerEvents
+        {
+            OnChallenge = context =>
+            {
+                context.HandleResponse();
+                context.Response.Headers.WWWAuthenticate = JwtBearerDefaults.AuthenticationScheme;
+                return TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized,
+                    title: "Sign in to access this resource.").ExecuteAsync(context.HttpContext);
+            },
+            OnForbidden = context => TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Your account is not allowed to perform this action.").ExecuteAsync(context.HttpContext)
+        };
     });
 builder.Services.AddAuthorization();
 
