@@ -13,6 +13,7 @@
             @if (User.Identity?.IsAuthenticated == true)
             {
                 <a asp-controller="Resources" asp-action="Index">Catalog</a>
+                <a asp-controller="Bookings" asp-action="Index">My Bookings</a>
                 <a asp-controller="Account" asp-action="Member">Member access</a>
                 @if (User.IsInRole("Admin"))
                 {

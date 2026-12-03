@@ -103,6 +103,33 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
+    [Fact]
+    public async Task BookingFormShowsApiValidationAndPreservesTheRequestedTimes()
+    {
+        using var mvc = CreateMvc();
+        using var browser = CreateBrowser(mvc);
+        await SignInAsync(browser, 0);
+
+        var page = await browser.GetStringAsync("/Bookings/Create/10");
+        var token = Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]+value=\"([^\"]+)\"").Groups[1].Value;
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Date"] = DateTime.UtcNow.AddDays(2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            ["StartTime"] = "09:00",
+            ["EndTime"] = "09:15",
+            ["__RequestVerificationToken"] = WebUtility.HtmlDecode(token)
+        });
+
+        using var response = await browser.PostAsync("/Bookings/Create/10", form);
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Study Room 2", html);
+        Assert.Contains("Choose an end time at least 30 minutes after the start on the same day.", html);
+        Assert.Contains("value=\"09:15\"", html);
+        Assert.Contains("You have no booking requests yet.", await browser.GetStringAsync("/Bookings"));
+    }
+
     private WebApplicationFactory<HomeController> CreateMvc() =>
         new WebApplicationFactory<HomeController>().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddHttpClient("BookingApi").ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler())));

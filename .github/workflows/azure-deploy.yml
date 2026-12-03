@@ -103,6 +103,26 @@ jobs:
           api_get /api/resources | jq -e 'length == 19'
           test "$(api_get /api/resources/10 --output /dev/null --write-out '%{http_code}')" = 404
 
+          python3 .github/scripts/verify-bookings.py
+
+          # Use the signed-in browser session to submit the protected MVC form and check its history.
+          cookies="$RUNNER_TEMP/booking-Member.cookies"
+          form_url="$mvc_url/Bookings/Create/12"
+          form_html=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" "$form_url")
+          form_token=$(sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$form_html" | head -n 1)
+          test -n "$form_token"
+          booking_date=$(date -u --date='+2 days' +%F)
+          submit_form() {
+            "${mvc_curl[@]}" --cookie "$cookies" --data-urlencode "Date=$booking_date" \
+              --data-urlencode 'StartTime=09:00' --data-urlencode 'EndTime=09:30' \
+              --data-urlencode "__RequestVerificationToken=$form_token" "$form_url" "$@"
+          }
+          test "$(submit_form --output /dev/null --write-out '%{http_code}')" = 302
+          history=$("${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Bookings")
+          grep -F 'Study Room 4' <<< "$history" > /dev/null
+          grep -F 'Pending' <<< "$history" > /dev/null
+          submit_form | grep -F 'A matching request is already pending.' > /dev/null
+
   deploy:
     name: Deploy to Azure App Service
     needs: verify

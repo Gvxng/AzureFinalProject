@@ -1,0 +1,153 @@
+"""Run against the disposable Compose stack configured by the CI smoke job."""
+import concurrent.futures
+import datetime
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+API_URL = "http://127.0.0.1:" + os.environ.get("API_HOST_PORT", "5081")
+BOOKING_DATE = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+
+
+def exchange(path, *, token=None, body=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    message = urllib.request.Request(API_URL + path, data=data, headers=headers)
+    try:
+        response = urllib.request.urlopen(message, timeout=25)
+    except urllib.error.HTTPError as failure:
+        response = failure
+
+    with response:
+        if response.status >= 400:
+            assert response.headers.get_content_type() == "application/problem+json"
+        return response.status, json.load(response)
+
+
+def request(path, expected, **kwargs):
+    status, payload = exchange(path, **kwargs)
+    assert status == expected, f"{path}: expected {expected}, got {status}"
+    return payload
+
+
+def sign_in(account):
+    return request("/api/auth/token", 200, body={
+        "email": os.environ[f"BOOKING_{account}_EMAIL"],
+        "password": os.environ[f"BOOKING_{account}_PASSWORD"],
+    })
+
+
+def sql_command(query):
+    return [
+        "docker", "compose", "exec", "-T", "sql", "sh", "-c",
+        'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd '
+        '-S localhost -U sa -C -b -h -1 -W -d CampusResourceBooking -Q "SET NOCOUNT ON; $1"',
+        "sh", query,
+    ]
+
+
+def sql(query):
+    return subprocess.check_output(sql_command(query), text=True, timeout=15).strip()
+
+
+def booking_payload(resource_id, start="09:00", end="09:30"):
+    return {"resourceId": resource_id, "date": BOOKING_DATE, "startTime": start, "endTime": end}
+
+
+def create(token, payload, expected):
+    return request("/api/bookings", expected, token=token, body=payload)
+
+
+def verify_lock_timeout(token):
+    key = "CampusResourceBooking:Resource:11"
+    with subprocess.Popen(sql_command(f"""
+        BEGIN TRANSACTION;
+        DECLARE @result int;
+        EXEC @result = sys.sp_getapplock @Resource = N'{key}', @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction', @LockTimeout = 0;
+        IF @result < 0 THROW 50000, 'Could not hold fixture lock.', 1;
+        WAITFOR DELAY '00:00:16';
+        ROLLBACK TRANSACTION;
+    """)) as lock_session:
+        deadline = time.monotonic() + 8
+        while sql(f"SELECT APPLOCK_TEST('public', N'{key}', 'Exclusive', 'Session');") != "0":
+            assert lock_session.poll() is None and time.monotonic() < deadline, "Fixture lock did not start."
+            time.sleep(0.1)
+        result = create(token, booking_payload(11), 503)
+        assert result["retryable"] is True
+
+    assert lock_session.returncode == 0
+    assert sql("SELECT COUNT(*) FROM Bookings WHERE ResourceId = 11;") == "0"
+    assert create(token, booking_payload(11), 201)["status"] == "Pending"
+
+
+def main():
+    member_one = sign_in("MEMBER_1")
+    token = member_one["accessToken"]
+    member_two = sign_in("MEMBER_2")
+    other_token = member_two["accessToken"]
+    admin_token = sign_in("ADMIN_1")["accessToken"]
+    request("/api/bookings/mine", 401)
+    assert request("/api/bookings/mine", 200, token=token) == []
+    assert request("/api/bookings/mine", 200, token=other_token) == []
+
+    too_short = create(token, booking_payload(9, end="09:29"), 400)
+    assert "endTime" in too_short["errors"]
+    assert "resourceId" in create(token, booking_payload(0), 400)["errors"]
+    assert "resourceId" in create(token, booking_payload("9"), 400)["errors"]
+    create(token, booking_payload(9000), 404)
+
+    payload = booking_payload(9) | {"ownerId": member_two["userId"]}
+    booking = create(token, payload, 201)
+    booking_id = booking["id"]
+    assert booking["status"] == "Pending" and booking["resourceName"] == "Study Room 1"
+    assert booking["startUtc"].endswith("Z") and booking["endUtc"].endswith("Z")
+
+    duplicate = create(token, payload, 409)
+    assert duplicate["existingBookingId"] == booking_id
+    other_booking = create(other_token, payload, 201)
+    assert request("/api/bookings/mine", 200, token=token) == [booking]
+    assert request("/api/bookings/mine", 200, token=other_token) == [other_booking]
+    assert request("/api/bookings/mine", 200, token=admin_token) == []
+
+    # Set a fixture status directly so the test does not depend on the future approval endpoint.
+    sql(f"UPDATE Bookings SET Status = N'Approved' WHERE Id = {booking_id};")
+    overlap = create(admin_token, booking_payload(9, "09:15", "09:45"), 409)
+    assert "existingBookingId" not in overlap and "overlaps" in overlap["title"]
+    assert request("/api/bookings/mine", 200, token=other_token) == [other_booking]
+    assert create(admin_token, booking_payload(9, "08:30", "09:00"), 201)["status"] == "Pending"
+    assert create(admin_token, booking_payload(9, "09:30", "10:00"), 201)["status"] == "Pending"
+
+    # Two requests with one resource and owner are serialized by SQL Server.
+    def submit():
+        return exchange("/api/bookings", token=token, body=booking_payload(9, "10:00", "10:30"))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+        requests = [workers.submit(submit), workers.submit(submit)]
+        (first_status, first), (second_status, second) = sorted((job.result() for job in requests), key=lambda result: result[0])
+    assert (first_status, second_status) == (201, 409)
+    assert second["existingBookingId"] == first["id"]
+
+    sql(f"""
+        UPDATE Bookings
+        SET StartUtc = DATEADD(hour, -2, SYSDATETIMEOFFSET()), EndUtc = DATEADD(hour, -1, SYSDATETIMEOFFSET())
+        WHERE Id = {other_booking['id']};
+        UPDATE Resources SET IsRetired = 1 WHERE Id = 9;
+    """)
+    history = request("/api/bookings/mine", 200, token=other_token)
+    assert len(history) == 1 and history[0]["id"] == other_booking["id"]
+    assert history[0]["status"] == "Expired" and history[0]["resourceName"] == "Study Room 1"
+    assert sql(f"SELECT Status FROM Bookings WHERE Id = {other_booking['id']};") == "Pending"
+    create(token, booking_payload(9, "15:00", "15:30"), 409)
+
+    verify_lock_timeout(token)
+    print("Booking checks passed against SQL Server.")
+
+
+if __name__ == "__main__":
+    main()

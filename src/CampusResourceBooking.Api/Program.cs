@@ -49,6 +49,7 @@ builder.Services.AddIdentityCore<IdentityUser>(options => options.User.RequireUn
     .AddSignInManager();
 builder.Services.Configure<IdentitySeedOptions>(builder.Configuration.GetSection(IdentitySeedOptions.SectionName));
 builder.Services.AddScoped<IdentityInitializer>();
+builder.Services.AddScoped<BookingService>();
 builder.Services.AddSingleton<IdentityInitializationService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IdentityInitializationService>());
 

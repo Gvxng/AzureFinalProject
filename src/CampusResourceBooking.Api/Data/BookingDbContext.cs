@@ -8,6 +8,7 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
 {
     public DbSet<ResourceCategory> ResourceCategories => Set<ResourceCategory>();
     public DbSet<Resource> Resources => Set<Resource>();
+    public DbSet<Booking> Bookings => Set<Booking>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -53,5 +54,15 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
             new Resource { Id = 18, Name = "Projector P-04", CategoryId = 4, Description = "Short-throw projector for small rooms." },
             new Resource { Id = 19, Name = "Audiovisual Kit AV-01", CategoryId = 5, Description = "Camera, tripod, and wireless microphone." },
             new Resource { Id = 20, Name = "Audiovisual Kit AV-02", CategoryId = 5, Description = "Portable speaker, mixer, and two microphones." });
+        var bookings = modelBuilder.Entity<Booking>();
+        bookings.Property(booking => booking.Status).HasConversion<string>().HasMaxLength(16);
+        bookings.HasOne(booking => booking.Resource).WithMany()
+            .HasForeignKey(booking => booking.ResourceId)
+            .OnDelete(DeleteBehavior.Restrict);
+        bookings.HasOne(booking => booking.Owner).WithMany()
+            .HasForeignKey(booking => booking.OwnerId)
+            .OnDelete(DeleteBehavior.Restrict);
+        bookings.HasIndex(booking => new { booking.OwnerId, booking.StartUtc });
+        bookings.HasIndex(booking => new { booking.ResourceId, booking.Status, booking.StartUtc });
     }
 }

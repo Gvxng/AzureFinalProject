@@ -1,0 +1,34 @@
+@model CampusResourceBooking.Mvc.Models.BookingForm
+
+<h1>Request a resource</h1>
+@if (Model.ResourceName is not null)
+{
+    <h2>@Model.ResourceName</h2>
+}
+<p>Choose a future time of at least 30 minutes between 08:00 and 20:00 on one day, Toronto time.</p>
+
+<form asp-action="Create" asp-route-id="@Model.ResourceId" method="post">
+    <div asp-validation-summary="ModelOnly"></div>
+    @if (Model.ExistingBookingId is int bookingId)
+    {
+        <p><a asp-action="Index" asp-fragment="@($"booking-{bookingId}")">View request #@bookingId in My Bookings</a></p>
+    }
+    <div>
+        <label asp-for="Date"></label>
+        <input asp-for="Date" type="date" required />
+        <span asp-validation-for="Date"></span>
+    </div>
+    <div>
+        <label asp-for="StartTime"></label>
+        <input asp-for="StartTime" type="time" required />
+        <span asp-validation-for="StartTime"></span>
+    </div>
+    <div>
+        <label asp-for="EndTime"></label>
+        <input asp-for="EndTime" type="time" required />
+        <span asp-validation-for="EndTime"></span>
+    </div>
+    <button type="submit">Submit request</button>
+</form>
+
+<p><a asp-controller="Resources" asp-action="Index">Back to the catalog</a></p>
