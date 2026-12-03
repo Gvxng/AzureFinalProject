@@ -106,7 +106,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 {"resourceId":10,"date":"2026-12-07","free":[{"startTime":"08:00","endTime":"10:00"},{"startTime":"10:30","endTime":"20:00"}],"busy":[{"startTime":"10:00","endTime":"10:30"}]}
 ```
 
-For an existing Pending request from the same owner for the same resource and interval, return `409` with `existingBookingId` in the Problem Details body. Different members may each submit a Pending request for the same free interval. A conflict with an Approved booking uses `409` and omits `existingBookingId`. If the resource lock times out or is deadlocked, return `503` with a retryable flag. The readiness response uses the simpler `status` body shown above.
+For an existing Pending request from the same owner for the same resource and interval, return `409` with `existingBookingId` in the Problem Details body. Different members may each submit a Pending request for the same free interval. A conflict with an Approved booking uses `409` and omits `existingBookingId`. If both conflicts apply, return the Approved-overlap response so the caller knows the time is reserved. The existing request keeps its Pending status. If the resource lock times out or is deadlocked, return `503` with a retryable flag. The readiness response uses the simpler `status` body shown above.
 
 ```json
 {"title":"A matching request is already pending","status":409,"existingBookingId":42}

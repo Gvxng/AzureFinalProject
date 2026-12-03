@@ -1,0 +1,44 @@
+@using System.Globalization
+@model IReadOnlyList<CampusResourceBooking.Mvc.Models.BookingSummary>
+
+@{
+    var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
+}
+
+<h1>My Bookings</h1>
+
+@if (Model.Count == 0)
+{
+    <p>You have no booking requests yet. <a asp-controller="Resources" asp-action="Index">Browse the catalog</a> to request a resource.</p>
+}
+else
+{
+    <table>
+        <caption>Booking history in Toronto time</caption>
+        <thead>
+            <tr>
+                <th scope="col">Request</th>
+                <th scope="col">Resource</th>
+                <th scope="col">Date</th>
+                <th scope="col">Start</th>
+                <th scope="col">End</th>
+                <th scope="col">Status</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var booking in Model)
+        {
+            var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
+            var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
+            <tr id="booking-@booking.Id">
+                <th scope="row">#@booking.Id</th>
+                <td>@booking.ResourceName</td>
+                <td>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
+                <td>@start.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
+                <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
+                <td>@booking.Status</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

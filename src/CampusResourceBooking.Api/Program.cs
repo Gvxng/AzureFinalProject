@@ -49,6 +49,7 @@ builder.Services.AddIdentityCore<IdentityUser>(options => options.User.RequireUn
     .AddSignInManager();
 builder.Services.Configure<IdentitySeedOptions>(builder.Configuration.GetSection(IdentitySeedOptions.SectionName));
 builder.Services.AddScoped<IdentityInitializer>();
+builder.Services.AddScoped<BookingService>();
 builder.Services.AddSingleton<IdentityInitializationService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IdentityInitializationService>());
 
@@ -116,6 +117,8 @@ if (databaseCommand is not null)
 
 _ = app.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
 
+app.UseExceptionHandler(handler => handler.Run(context =>
+    TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError).ExecuteAsync(context)));
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();

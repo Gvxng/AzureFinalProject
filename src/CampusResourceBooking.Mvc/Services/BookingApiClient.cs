@@ -58,6 +58,34 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
     public Task<(HttpStatusCode Status, List<ResourceCategory>? Categories)> GetCategoriesAsync(CancellationToken cancellationToken) =>
         GetJsonAsync<List<ResourceCategory>>("/api/categories", cancellationToken);
 
+    public Task<(HttpStatusCode Status, List<BookingSummary>? Bookings)> GetMyBookingsAsync(
+        CancellationToken cancellationToken) =>
+        GetJsonAsync<List<BookingSummary>>("/api/bookings/mine", cancellationToken);
+
+    public async Task<(HttpStatusCode Status, BookingProblem? Problem)> RequestBookingAsync(
+        BookingForm form, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/bookings")
+        {
+            Content = JsonContent.Create(new { form.ResourceId, form.Date, form.StartTime, form.EndTime })
+        };
+        using var response = await SendWithTokenAsync(request, cancellationToken);
+        var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
+        if (response is null || status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict))
+        {
+            return (status, null);
+        }
+
+        try
+        {
+            return (status, await response.Content.ReadFromJsonAsync<BookingProblem>(cancellationToken));
+        }
+        catch (JsonException)
+        {
+            return (status, null);
+        }
+    }
+
     private async Task<HttpStatusCode> CheckAccessAsync(string path, CancellationToken cancellationToken)
     {
         using var response = await SendWithTokenAsync(path, cancellationToken);
@@ -93,13 +121,19 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
     private async Task<HttpResponseMessage?> SendWithTokenAsync(string path, CancellationToken cancellationToken)
     {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        return await SendWithTokenAsync(request, cancellationToken);
+    }
+
+    private async Task<HttpResponseMessage?> SendWithTokenAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
         var token = await httpContext.HttpContext!.GetTokenAsync(AccessTokenName);
         if (string.IsNullOrEmpty(token))
         {
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return await SendAsync(request, cancellationToken);
     }

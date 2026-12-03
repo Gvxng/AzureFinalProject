@@ -79,29 +79,27 @@ jobs:
           verify_sign_in Member "$BOOKING_MEMBER_1_EMAIL" "$BOOKING_MEMBER_1_PASSWORD"
           verify_sign_in Admin "$BOOKING_ADMIN_1_EMAIL" "$BOOKING_ADMIN_1_PASSWORD"
 
-          # Repeat initialization must keep the SQL Server catalog: rows, admin edits, and retirement status.
-          sql_query() {
-            docker compose exec -T sql sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd \
-              -S localhost -U sa -C -b -h -1 -W -d CampusResourceBooking -Q "SET NOCOUNT ON; $1"' sh "$1"
+          python3 .github/scripts/verify-compose-api.py
+
+          # Use the signed-in browser session to submit the protected MVC form and check its history.
+          cookies="$RUNNER_TEMP/booking-Member.cookies"
+          form_url="$mvc_url/Bookings/Create/12"
+          form_html=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" "$form_url")
+          form_token=$(sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$form_html" | head -n 1)
+          test -n "$form_token"
+          booking_date=$(date -u --date='+2 days' +%F)
+          submit_form() {
+            "${mvc_curl[@]}" --cookie "$cookies" --data-urlencode "Date=$booking_date" \
+              --data-urlencode 'StartTime=09:00' --data-urlencode 'EndTime=09:30' \
+              --data-urlencode "__RequestVerificationToken=$form_token" "$form_url" "$@"
           }
+          test "$(submit_form --output /dev/null --write-out '%{http_code}')" = 302
+          history=$("${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Bookings")
+          grep -F 'Study Room 4' <<< "$history" > /dev/null
+          grep -F 'Pending' <<< "$history" > /dev/null
+          submit_form | grep -F 'A matching request is already pending.' > /dev/null
 
-          # Edit and retire a seeded resource, then run the same initialization job again.
-          sql_query "UPDATE Resources SET Name = N'Study Room 2 (edited)', IsRetired = 1 WHERE Id = 10;"
-          docker compose run --rm --no-deps migrate
-
-          result=$(sql_query "SELECT CONCAT(COUNT(*), '|', MAX(CASE WHEN Id = 10 THEN Name END), '|',
-            MAX(CASE WHEN Id = 10 THEN CAST(IsRetired AS int) END)) FROM Resources;")
-          echo "Resources after repeat initialization: $result"
-          test "$result" = '20|Study Room 2 (edited)|1'
-
-          # The API hides the retired resource from the active catalog.
-          token=$(jq -n --arg email "$BOOKING_MEMBER_1_EMAIL" --arg password "$BOOKING_MEMBER_1_PASSWORD" \
-            '{email: $email, password: $password}' | curl --fail --silent --show-error \
-            --header 'Content-Type: application/json' --data @- http://localhost:5081/api/auth/token | jq -r .accessToken)
-          echo "::add-mask::$token"
-          api_get() { curl --silent --show-error --header "Authorization: Bearer $token" "http://localhost:5081$1" "${@:2}"; }
-          api_get /api/resources | jq -e 'length == 19'
-          test "$(api_get /api/resources/10 --output /dev/null --write-out '%{http_code}')" = 404
+          python3 .github/scripts/verify-compose-api.py --sql-outage
 
   deploy:
     name: Deploy to Azure App Service

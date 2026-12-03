@@ -9,4 +9,6 @@
     <dd>@(string.IsNullOrEmpty(Model.Description) ? "No description." : Model.Description)</dd>
 </dl>
 
+<p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Id">Request this resource</a></p>
+
 <p><a asp-action="Index">Back to the catalog</a></p>

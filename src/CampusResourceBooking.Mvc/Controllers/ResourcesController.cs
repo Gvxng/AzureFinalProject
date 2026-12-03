@@ -1,7 +1,5 @@
-using System.Net;
 using CampusResourceBooking.Mvc.Models;
 using CampusResourceBooking.Mvc.Services;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -19,7 +17,7 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
         var (categoriesStatus, categories) = await bookingApi.GetCategoriesAsync(cancellationToken);
         if (categories is null)
         {
-            return await ApiFailureAsync(categoriesStatus);
+            return await this.HandleApiFailureAsync(categoriesStatus);
         }
 
         model.Categories = categories;
@@ -40,7 +38,7 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
         var (status, resources) = await bookingApi.GetResourcesAsync(model.Search, model.Category, cancellationToken);
         if (resources is null)
         {
-            return await ApiFailureAsync(status);
+            return await this.HandleApiFailureAsync(status);
         }
 
         model.Resources = resources;
@@ -52,24 +50,6 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
     public async Task<IActionResult> Details(int id, CancellationToken cancellationToken)
     {
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
-        return resource is null ? await ApiFailureAsync(status) : View(resource);
-    }
-
-    private async Task<IActionResult> ApiFailureAsync(HttpStatusCode status)
-    {
-        if (status == HttpStatusCode.Unauthorized)
-        {
-            // The API token expired or is missing: end the MVC session and ask for sign-in again.
-            await HttpContext.SignOutAsync();
-            return Challenge();
-        }
-
-        return status switch
-        {
-            HttpStatusCode.BadRequest => BadRequest(),
-            HttpStatusCode.NotFound => NotFound(),
-            HttpStatusCode.Forbidden => RedirectToAction(nameof(AccountController.AccessDenied), "Account"),
-            _ => StatusCode(StatusCodes.Status503ServiceUnavailable)
-        };
+        return resource is null ? await this.HandleApiFailureAsync(status) : View(resource);
     }
 }

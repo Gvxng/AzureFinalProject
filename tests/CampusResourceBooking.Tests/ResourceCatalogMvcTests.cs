@@ -1,9 +1,4 @@
 using System.Net;
-using System.Text.RegularExpressions;
-using CampusResourceBooking.Mvc.Controllers;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CampusResourceBooking.Tests;
@@ -13,8 +8,8 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task AnonymousVisitorIsSentToSignIn()
     {
-        using var mvc = CreateMvc();
-        using var browser = CreateBrowser(mvc);
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
 
         using var response = await browser.GetAsync("/Resources");
 
@@ -27,9 +22,9 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [InlineData(2)]
     public async Task SignedInUserSeesTheActiveCatalogAndCategoryChoices(int accountIndex)
     {
-        using var mvc = CreateMvc();
-        using var browser = CreateBrowser(mvc);
-        await SignInAsync(browser, accountIndex);
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[accountIndex]);
 
         var html = await browser.GetStringAsync("/Resources");
 
@@ -41,9 +36,9 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task NameAndCategoryFiltersCombineAndKeepTheirValues()
     {
-        using var mvc = CreateMvc();
-        using var browser = CreateBrowser(mvc);
-        await SignInAsync(browser, 0);
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[0]);
 
         var html = await browser.GetStringAsync("/Resources?search=room&category=2");
 
@@ -60,9 +55,9 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [InlineData("999", "Select a valid category.")]
     public async Task InvalidCategoryStaysOnTheCatalogWithAVisibleError(string category, string expectedMessage)
     {
-        using var mvc = CreateMvc();
-        using var browser = CreateBrowser(mvc);
-        await SignInAsync(browser, 0);
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[0]);
 
         using var response = await browser.GetAsync($"/Resources?search=study&category={category}");
         var html = await response.Content.ReadAsStringAsync();
@@ -79,9 +74,9 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task NoMatchShowsAHelpfulEmptyMessage()
     {
-        using var mvc = CreateMvc();
-        using var browser = CreateBrowser(mvc);
-        await SignInAsync(browser, 0);
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[0]);
 
         var html = await browser.GetStringAsync("/Resources?search=does-not-exist");
 
@@ -91,9 +86,9 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
     [Fact]
     public async Task DetailsPageShowsDescriptionAndUnknownResourceIsNotFound()
     {
-        using var mvc = CreateMvc();
-        using var browser = CreateBrowser(mvc);
-        await SignInAsync(browser, 0);
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[0]);
 
         var html = await browser.GetStringAsync("/Resources/Details/10");
         using var unknown = await browser.GetAsync("/Resources/Details/999");
@@ -101,29 +96,5 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
         Assert.Contains("<h1>Study Room 2</h1>", html);
         Assert.Contains("Seats four.", html);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
-    }
-
-    private WebApplicationFactory<HomeController> CreateMvc() =>
-        new WebApplicationFactory<HomeController>().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddHttpClient("BookingApi").ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler())));
-
-    private static HttpClient CreateBrowser(WebApplicationFactory<HomeController> mvc) =>
-        mvc.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-
-    private async Task SignInAsync(HttpClient browser, int accountIndex)
-    {
-        var account = api.Accounts[accountIndex];
-        var loginPage = await browser.GetStringAsync("/Account/Login");
-        var token = Regex.Match(loginPage, "name=\"__RequestVerificationToken\"[^>]+value=\"([^\"]+)\"").Groups[1].Value;
-        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["Email"] = account.Email,
-            ["Password"] = account.Password,
-            ["__RequestVerificationToken"] = WebUtility.HtmlDecode(token)
-        });
-
-        using var response = await browser.PostAsync("/Account/Login", form);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }
 }
