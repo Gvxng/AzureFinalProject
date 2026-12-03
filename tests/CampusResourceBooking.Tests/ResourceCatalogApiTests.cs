@@ -152,6 +152,25 @@ public sealed class ResourceCatalogApiTests(AuthApiFactory api) : IClassFixture<
         Assert.Equal("Your account is not allowed to perform this action.", problem.Title);
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("\"9\"")]
+    [InlineData("null")]
+    public async Task InvalidBookingResourceSelectionUsesCamelCaseProblemDetails(string resourceId)
+    {
+        using var client = await CreateSignedInClientAsync(0);
+        using var payload = new StringContent(
+            $$"""{"resourceId":{{resourceId}}}""", Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/bookings", payload);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Equal("resourceId", Assert.Single(problem!.Errors).Key);
+    }
+
     [Fact]
     public async Task InvalidCategoryIdReturnsValidationProblem()
     {
