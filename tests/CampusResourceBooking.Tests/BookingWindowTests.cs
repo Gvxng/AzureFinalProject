@@ -1,3 +1,4 @@
+using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Services;
 using Xunit;
 
@@ -28,6 +29,7 @@ public class BookingWindowTests
     [InlineData("2026-07-15", "08:01", "08:31", "startTime")]
     [InlineData("2026-02-30", "10:00", "10:30", "date")]
     [InlineData("2026-07-15", "10:00", "10:30:00", "endTime")]
+    [InlineData("9999-12-31", "19:30", "20:00", "date")]
     public void RejectsInvalidWindows(string date, string startTime, string endTime, string errorField)
     {
         var result = BookingWindow.Validate(
@@ -35,5 +37,30 @@ public class BookingWindowTests
 
         Assert.Null(result.Window);
         Assert.Contains(errorField, result.Errors);
+    }
+    [Theory]
+    [InlineData(30, 60, BookingStatus.Approved, false)]
+    [InlineData(120, 150, BookingStatus.Approved, false)]
+    [InlineData(45, 75, BookingStatus.Approved, true)]
+    [InlineData(90, 150, BookingStatus.Approved, true)]
+    [InlineData(30, 150, BookingStatus.Approved, true)]
+    [InlineData(75, 105, BookingStatus.Approved, true)]
+    [InlineData(60, 120, BookingStatus.Pending, false)]
+    public void OnlyApprovedIntervalsWithTimeInCommonConflict(
+        int reservedStart, int reservedEnd, BookingStatus status, bool expected)
+    {
+        var day = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+        var request = new BookingWindow(day.AddMinutes(60), day.AddMinutes(120));
+        var booking = new Booking
+        {
+            OwnerId = "member",
+            StartUtc = day.AddMinutes(reservedStart),
+            EndUtc = day.AddMinutes(reservedEnd),
+            Status = status
+        };
+
+        var overlaps = request.ApprovedOverlap().Compile()(booking);
+
+        Assert.Equal(expected, overlaps);
     }
 }

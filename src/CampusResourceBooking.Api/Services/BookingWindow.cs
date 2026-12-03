@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Linq.Expressions;
+using CampusResourceBooking.Api.Data;
 
 namespace CampusResourceBooking.Api.Services;
 
@@ -8,6 +10,14 @@ public readonly record struct BookingWindow(DateTimeOffset StartUtc, DateTimeOff
     private static readonly TimeOnly Opening = new(8, 0);
     private static readonly TimeOnly Closing = new(20, 0);
     private static readonly TimeSpan MinimumDuration = TimeSpan.FromMinutes(30);
+
+    public Expression<Func<Booking, bool>> ApprovedOverlap()
+    {
+        var startUtc = StartUtc;
+        var endUtc = EndUtc;
+        return booking => booking.Status == BookingStatus.Approved
+            && booking.StartUtc < endUtc && startUtc < booking.EndUtc;
+    }
 
     public static (BookingWindow? Window, Dictionary<string, string[]> Errors) Validate(
         string? date, string? startTime, string? endTime, DateTimeOffset now)
@@ -46,8 +56,14 @@ public readonly record struct BookingWindow(DateTimeOffset StartUtc, DateTimeOff
             errors["startTime"] = ["Choose a start time in the future."];
         }
 
+        var endUtc = TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(end), Toronto);
+        if (endUtc == DateTime.MaxValue)
+        {
+            errors["date"] = ["Choose a date whose end time can be stored in UTC."];
+        }
+
         return errors.Count == 0
-            ? (new BookingWindow(startUtc, TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(end), Toronto)), errors)
+            ? (new BookingWindow(startUtc, endUtc), errors)
             : (null, errors);
     }
 }

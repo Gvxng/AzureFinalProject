@@ -1,7 +1,6 @@
 using System.Net;
 using CampusResourceBooking.Mvc.Models;
 using CampusResourceBooking.Mvc.Services;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,7 +14,7 @@ public sealed class BookingsController(BookingApiClient bookingApi) : Controller
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var (status, bookings) = await bookingApi.GetMyBookingsAsync(cancellationToken);
-        return bookings is null ? await ApiFailureAsync(status) : View(bookings);
+        return bookings is null ? await this.HandleApiFailureAsync(status) : View(bookings);
     }
 
     [HttpGet]
@@ -28,7 +27,7 @@ public sealed class BookingsController(BookingApiClient bookingApi) : Controller
 
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
         return resource is null
-            ? await ApiFailureAsync(status)
+            ? await this.HandleApiFailureAsync(status)
             : View(new BookingForm { ResourceId = resource.Id, ResourceName = resource.Name });
     }
 
@@ -51,7 +50,7 @@ public sealed class BookingsController(BookingApiClient bookingApi) : Controller
 
             if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                return await ApiFailureAsync(status);
+                return await this.HandleApiFailureAsync(status);
             }
 
             AddBookingError(status, problem, form);
@@ -60,7 +59,7 @@ public sealed class BookingsController(BookingApiClient bookingApi) : Controller
         var (resourceStatus, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
         if (resourceStatus is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            return await ApiFailureAsync(resourceStatus);
+            return await this.HandleApiFailureAsync(resourceStatus);
         }
 
         form.ResourceName = resource?.Name;
@@ -99,21 +98,5 @@ public sealed class BookingsController(BookingApiClient bookingApi) : Controller
             _ => "The booking service is temporarily unavailable. Check My Bookings before trying again."
         };
         ModelState.AddModelError(string.Empty, messageForForm);
-    }
-
-    private async Task<IActionResult> ApiFailureAsync(HttpStatusCode status)
-    {
-        if (status == HttpStatusCode.Unauthorized)
-        {
-            await HttpContext.SignOutAsync();
-            return Challenge();
-        }
-
-        return status switch
-        {
-            HttpStatusCode.Forbidden => RedirectToAction(nameof(AccountController.AccessDenied), "Account"),
-            HttpStatusCode.NotFound => NotFound(),
-            _ => StatusCode(StatusCodes.Status503ServiceUnavailable)
-        };
     }
 }

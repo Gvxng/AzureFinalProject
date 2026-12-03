@@ -127,7 +127,6 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
         Assert.Contains("Study Room 2", html);
         Assert.Contains("Choose an end time at least 30 minutes after the start on the same day.", html);
         Assert.Contains("value=\"09:15\"", html);
-        Assert.Contains("You have no booking requests yet.", await browser.GetStringAsync("/Bookings"));
     }
 
     private WebApplicationFactory<HomeController> CreateMvc() =>

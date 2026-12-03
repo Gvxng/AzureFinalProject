@@ -39,6 +39,11 @@ public sealed class BookingService(BookingDbContext database, TimeProvider clock
             }
 
             var bookings = database.Bookings.Where(booking => booking.ResourceId == resourceId);
+            if (await bookings.AnyAsync(window.ApprovedOverlap(), cancellationToken))
+            {
+                return new(BookingCreationStatus.Overlap);
+            }
+
             var existingId = await bookings
                 .Where(booking => booking.OwnerId == ownerId && booking.Status == BookingStatus.Pending
                     && booking.StartUtc == window.StartUtc && booking.EndUtc == window.EndUtc)
@@ -47,12 +52,6 @@ public sealed class BookingService(BookingDbContext database, TimeProvider clock
             if (existingId.HasValue)
             {
                 return new(BookingCreationStatus.Duplicate, ExistingBookingId: existingId);
-            }
-
-            if (await bookings.AnyAsync(booking => booking.Status == BookingStatus.Approved
-                && booking.StartUtc < window.EndUtc && window.StartUtc < booking.EndUtc, cancellationToken))
-            {
-                return new(BookingCreationStatus.Overlap);
             }
 
             var created = new Booking

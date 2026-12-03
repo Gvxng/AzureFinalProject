@@ -18,7 +18,7 @@ internal static class ResourceWriteLock
                 @Resource = @resourceKey,
                 @LockMode = 'Exclusive',
                 @LockOwner = 'Transaction',
-                @LockTimeout = 5000;
+                @LockTimeout = 3000;
             SELECT @result;
             """;
 

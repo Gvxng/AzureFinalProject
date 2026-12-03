@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -120,12 +121,17 @@ def main():
     sql(f"UPDATE Bookings SET Status = N'Approved' WHERE Id = {booking_id};")
     overlap = create(admin_token, booking_payload(9, "09:15", "09:45"), 409)
     assert "existingBookingId" not in overlap and "overlaps" in overlap["title"]
+    reserved = create(other_token, payload, 409)
+    assert "existingBookingId" not in reserved and "overlaps" in reserved["title"]
     assert request("/api/bookings/mine", 200, token=other_token) == [other_booking]
     assert create(admin_token, booking_payload(9, "08:30", "09:00"), 201)["status"] == "Pending"
     assert create(admin_token, booking_payload(9, "09:30", "10:00"), 201)["status"] == "Pending"
 
     # Two requests with one resource and owner are serialized by SQL Server.
+    start_line = threading.Barrier(2, timeout=10)
+
     def submit():
+        start_line.wait()
         return exchange("/api/bookings", token=token, body=booking_payload(9, "10:00", "10:30"))
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
         requests = [workers.submit(submit), workers.submit(submit)]
