@@ -12,6 +12,7 @@
             <a asp-controller="Home" asp-action="Index">Home</a>
             @if (User.Identity?.IsAuthenticated == true)
             {
+                <a asp-controller="Resources" asp-action="Index">Catalog</a>
                 <a asp-controller="Account" asp-action="Member">Member access</a>
                 @if (User.IsInRole("Admin"))
                 {

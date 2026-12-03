@@ -35,6 +35,14 @@ public sealed class AuthApiFactory : WebApplicationFactory<AuthController>, IAsy
         var initialization = Services.GetRequiredService<IdentityInitializationService>();
         await initialization.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.False(initialization.IsStartupProvisioningPending, "The test Identity store must be seeded before use.");
+
+        // The in-memory provider applies HasData rows (categories and resources) only when it creates the store,
+        // so recreate it with the catalog seed and provision the same Identity accounts again.
+        await using var scope = Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<BookingDbContext>().Database;
+        await database.EnsureDeletedAsync();
+        await database.EnsureCreatedAsync();
+        await scope.ServiceProvider.GetRequiredService<IdentityInitializer>().InitializeAsync();
     }
 
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();

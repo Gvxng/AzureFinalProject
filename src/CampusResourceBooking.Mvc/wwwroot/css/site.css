@@ -14,3 +14,31 @@ main {
     margin: clamp(2rem, 8vw, 5rem) auto;
     padding: 0 1.5rem;
 }
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: end;
+}
+
+.filters p {
+    display: grid;
+    margin: 0;
+}
+
+.field-error {
+    color: #b42318;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 0.5rem;
+    border-bottom: 1px solid #d5dde2;
+    text-align: left;
+}

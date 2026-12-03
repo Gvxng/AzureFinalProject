@@ -22,6 +22,199 @@ namespace CampusResourceBooking.Api.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CampusResourceBooking.Api.Data.Resource", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsRetired")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("Resources");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            CategoryId = 1,
+                            Description = "Seats 30 with a whiteboard and a ceiling projector.",
+                            IsRetired = false,
+                            Name = "Classroom A-101"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            CategoryId = 1,
+                            Description = "Seats 30 with a whiteboard.",
+                            IsRetired = false,
+                            Name = "Classroom A-102"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            CategoryId = 1,
+                            Description = "Seats 40 in tiered rows.",
+                            IsRetired = false,
+                            Name = "Classroom A-201"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            CategoryId = 1,
+                            Description = "Seats 40 with movable tables.",
+                            IsRetired = false,
+                            Name = "Classroom A-202"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            CategoryId = 1,
+                            Description = "Seats 25 with a smart board.",
+                            IsRetired = false,
+                            Name = "Classroom B-101"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            CategoryId = 1,
+                            Description = "Seats 25 with a smart board.",
+                            IsRetired = false,
+                            Name = "Classroom B-102"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            CategoryId = 1,
+                            Description = "Seats 50 with a lecture podium.",
+                            IsRetired = false,
+                            Name = "Classroom B-201"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            CategoryId = 1,
+                            Description = "Seats 50 with a lecture podium.",
+                            IsRetired = false,
+                            Name = "Classroom B-202"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            CategoryId = 2,
+                            Description = "Seats four.",
+                            IsRetired = false,
+                            Name = "Study Room 1"
+                        },
+                        new
+                        {
+                            Id = 10,
+                            CategoryId = 2,
+                            Description = "Seats four.",
+                            IsRetired = false,
+                            Name = "Study Room 2"
+                        },
+                        new
+                        {
+                            Id = 11,
+                            CategoryId = 2,
+                            Description = "Seats six with a wall screen.",
+                            IsRetired = false,
+                            Name = "Study Room 3"
+                        },
+                        new
+                        {
+                            Id = 12,
+                            CategoryId = 2,
+                            Description = "Seats eight with a wall screen.",
+                            IsRetired = false,
+                            Name = "Study Room 4"
+                        },
+                        new
+                        {
+                            Id = 13,
+                            CategoryId = 3,
+                            Description = "24 Windows workstations.",
+                            IsRetired = false,
+                            Name = "Computer Lab C-110"
+                        },
+                        new
+                        {
+                            Id = 14,
+                            CategoryId = 3,
+                            Description = "16 workstations with switching and routing equipment.",
+                            IsRetired = false,
+                            Name = "Network Lab C-120"
+                        },
+                        new
+                        {
+                            Id = 15,
+                            CategoryId = 4,
+                            Description = "Portable HD projector with HDMI.",
+                            IsRetired = false,
+                            Name = "Projector P-01"
+                        },
+                        new
+                        {
+                            Id = 16,
+                            CategoryId = 4,
+                            Description = "Portable HD projector with HDMI.",
+                            IsRetired = false,
+                            Name = "Projector P-02"
+                        },
+                        new
+                        {
+                            Id = 17,
+                            CategoryId = 4,
+                            Description = "Portable 4K projector with HDMI and USB-C.",
+                            IsRetired = false,
+                            Name = "Projector P-03"
+                        },
+                        new
+                        {
+                            Id = 18,
+                            CategoryId = 4,
+                            Description = "Short-throw projector for small rooms.",
+                            IsRetired = false,
+                            Name = "Projector P-04"
+                        },
+                        new
+                        {
+                            Id = 19,
+                            CategoryId = 5,
+                            Description = "Camera, tripod, and wireless microphone.",
+                            IsRetired = false,
+                            Name = "Audiovisual Kit AV-01"
+                        },
+                        new
+                        {
+                            Id = 20,
+                            CategoryId = 5,
+                            Description = "Portable speaker, mixer, and two microphones.",
+                            IsRetired = false,
+                            Name = "Audiovisual Kit AV-02"
+                        });
+                });
+
             modelBuilder.Entity("CampusResourceBooking.Api.Data.ResourceCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -266,6 +459,17 @@ namespace CampusResourceBooking.Api.Data.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("CampusResourceBooking.Api.Data.Resource", b =>
+                {
+                    b.HasOne("CampusResourceBooking.Api.Data.ResourceCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Category");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

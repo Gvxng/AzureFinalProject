@@ -1,0 +1,52 @@
+@model CampusResourceBooking.Mvc.Models.ResourceCatalogViewModel
+
+<h1>Resource catalog</h1>
+
+<form asp-action="Index" method="get" class="filters">
+    <p>
+        <label asp-for="Search"></label>
+        <input asp-for="Search" maxlength="100" placeholder="e.g. Study Room" />
+        <span asp-validation-for="Search" class="field-error"></span>
+    </p>
+    <p>
+        <label asp-for="Category"></label>
+        <select asp-for="Category" asp-items="@(new SelectList(Model.Categories, "Id", "Name"))">
+            <option value="">All categories</option>
+        </select>
+        <span asp-validation-for="Category" class="field-error"></span>
+    </p>
+    <button type="submit">Search</button>
+    <a asp-action="Index">Clear filters</a>
+</form>
+
+@if (!ViewData.ModelState.IsValid)
+{
+    <p role="alert">Correct the filters above, then search again.</p>
+}
+else if (Model.Resources.Count == 0)
+{
+    <p role="status">No active resources match your search. Try another name or category.</p>
+}
+else
+{
+    <p role="status">@Model.Resources.Count active resource(s) found.</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Category</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var resource in Model.Resources)
+            {
+                <tr>
+                    <td>@resource.Name</td>
+                    <td>@resource.Category.Name</td>
+                    <td><a asp-action="Details" asp-route-id="@resource.Id">Details</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
