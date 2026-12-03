@@ -59,19 +59,19 @@ New bookings must start in the future, last at least 30 minutes, and fit within 
 `GET /api/resources?category=2` returns `200 OK` with resource summaries.
 
 ```json
-[{"id":12,"name":"Study Room 2","category":{"id":2,"name":"Study room"}}]
+[{"id":10,"name":"Study Room 2","category":{"id":2,"name":"Study room"}}]
 ```
 
-`POST /api/admin/resources` and `PUT /api/admin/resources/12` use the same request shape.
+`POST /api/admin/resources` and `PUT /api/admin/resources/10` use the same request shape.
 
 ```json
 {"name":"Study Room 2","categoryId":2,"description":"Seats four."}
 ```
 
-Both writes return the same resource detail shape as `GET /api/resources/12`.
+Both writes return the same resource detail shape as `GET /api/resources/10`.
 
 ```json
-{"id":12,"name":"Study Room 2","category":{"id":2,"name":"Study room"},"description":"Seats four."}
+{"id":10,"name":"Study Room 2","category":{"id":2,"name":"Study room"},"description":"Seats four."}
 ```
 
 A `400` response for an unknown or invalid category ID gives MVC the field and its message.
@@ -83,27 +83,27 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 `POST /api/bookings` for a local Toronto interval
 
 ```json
-{"resourceId":12,"date":"2026-12-07","startTime":"09:00","endTime":"09:30"}
+{"resourceId":10,"date":"2026-12-07","startTime":"09:00","endTime":"09:30"}
 ```
 
 `201 Created`
 
 ```json
-{"id":42,"resourceId":12,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending"}
+{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending"}
 ```
 
 `GET /api/admin/bookings` returns a review list with an `ownerId` on each booking.
 
 ```json
-[{"id":42,"resourceId":12,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
+[{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
 ```
 
 `GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings.
 
-`GET /api/resources/12/availability?date=2026-12-07`
+`GET /api/resources/10/availability?date=2026-12-07`
 
 ```json
-{"resourceId":12,"date":"2026-12-07","free":[{"startTime":"08:00","endTime":"10:00"},{"startTime":"10:30","endTime":"20:00"}],"busy":[{"startTime":"10:00","endTime":"10:30"}]}
+{"resourceId":10,"date":"2026-12-07","free":[{"startTime":"08:00","endTime":"10:00"},{"startTime":"10:30","endTime":"20:00"}],"busy":[{"startTime":"10:00","endTime":"10:30"}]}
 ```
 
 For an existing Pending request from the same owner for the same resource and interval, return `409` with `existingBookingId` in the Problem Details body. Different members may each submit a Pending request for the same free interval. A conflict with an Approved booking uses `409` and omits `existingBookingId`. If the resource lock times out or is deadlocked, return `503` with a retryable flag. The readiness response uses the simpler `status` body shown above.
