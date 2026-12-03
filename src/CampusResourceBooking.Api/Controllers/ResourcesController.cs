@@ -1,0 +1,63 @@
+using System.ComponentModel.DataAnnotations;
+using CampusResourceBooking.Api.Data;
+using CampusResourceBooking.Api.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CampusResourceBooking.Api.Controllers;
+
+[ApiController]
+[Route("api")]
+[Authorize(Roles = "Member,Admin")]
+public sealed class ResourcesController(BookingDbContext context) : ControllerBase
+{
+    // GET /api/resources?search=room&category=2
+    [HttpGet("resources")]
+    public async Task<ActionResult<List<ResourceSummary>>> GetResources(
+        [StringLength(100)] string? search, [Range(1, int.MaxValue)] int? category)
+    {
+        // Build the query first; it runs in the database at ToListAsync().
+        IQueryable<Resource> query = context.Resources.Where(resource => !resource.IsRetired);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var text = search.Trim().ToLower();
+            query = query.Where(resource => resource.Name.ToLower().Contains(text));
+        }
+
+        if (category is not null)
+        {
+            query = query.Where(resource => resource.CategoryId == category);
+        }
+
+        return await query
+            .OrderBy(resource => resource.Name)
+            .Select(resource => new ResourceSummary(resource.Id, resource.Name,
+                new CategoryResponse(resource.Category!.Id, resource.Category.Name)))
+            .ToListAsync();
+    }
+
+    // GET /api/resources/12
+    [HttpGet("resources/{id:int}")]
+    public async Task<ActionResult<ResourceDetail>> GetResource(int id)
+    {
+        var resource = await context.Resources
+            .Where(resource => resource.Id == id && !resource.IsRetired)
+            .Select(resource => new ResourceDetail(resource.Id, resource.Name,
+                new CategoryResponse(resource.Category!.Id, resource.Category.Name), resource.Description))
+            .FirstOrDefaultAsync();
+
+        return resource is null
+            ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Resource not found.")
+            : Ok(resource);
+    }
+
+    // GET /api/categories lists every seeded category, including those with no active resources.
+    [HttpGet("categories")]
+    public async Task<ActionResult<List<CategoryResponse>>> GetCategories() =>
+        await context.ResourceCategories
+            .OrderBy(category => category.Id)
+            .Select(category => new CategoryResponse(category.Id, category.Name))
+            .ToListAsync();
+}
