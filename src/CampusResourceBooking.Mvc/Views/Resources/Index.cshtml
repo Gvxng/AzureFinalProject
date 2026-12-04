@@ -2,6 +2,11 @@
 
 <h1>Resource catalog</h1>
 
+@if (User.IsInRole("Admin"))
+{
+    <p><a asp-controller="AdminResources" asp-action="Create">Add a resource</a></p>
+}
+
 <form asp-action="Index" method="get" class="filters">
     <p>
         <label asp-for="Search"></label>

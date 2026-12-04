@@ -1,0 +1,10 @@
+@model CampusResourceBooking.Mvc.Models.ResourceForm
+
+<h1>Edit resource</h1>
+
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post">
+    <partial name="_ResourceFields" model="Model" />
+    <button type="submit">Save changes</button>
+</form>
+
+<p><a asp-controller="Resources" asp-action="Details" asp-route-id="@Model.Id">Back to the resource</a></p>
