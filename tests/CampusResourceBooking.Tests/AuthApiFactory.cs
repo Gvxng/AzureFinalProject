@@ -16,7 +16,7 @@ using Xunit;
 
 namespace CampusResourceBooking.Tests;
 
-public sealed class AuthApiFactory : WebApplicationFactory<AuthController>, IAsyncLifetime
+public class AuthApiFactory : WebApplicationFactory<AuthController>, IAsyncLifetime
 {
     private readonly string databaseName = Guid.NewGuid().ToString();
 

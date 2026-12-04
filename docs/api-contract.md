@@ -6,7 +6,7 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 
 - MVC calls the API over HTTP on the local Docker Compose network. The Visual Studio HTTPS launch profiles and the deployed Azure apps use HTTPS for MVC-to-API requests. The API owns Identity, SQL access, and authorization. MVC holds the 15-minute JWT server-side, signs the browser in with a `Secure`, `HttpOnly` cookie, and sends `Authorization: Bearer <accessToken>` on protected API requests. MVC clears the session on sign-out and prompts for sign-in again if the token expires or the session is unavailable.
 - Member endpoints allow Member and Admin accounts. Admin endpoints require the Admin role. Use the validated subject claim to determine booking ownership.
-- JSON uses camel case. Resource, category, and booking IDs are positive integers. Catalog `category` filters by category ID. Submit dates in `YYYY-MM-DD` and times in `HH:mm` for Toronto. Return booking timestamps as UTC. Calendar requests use an inclusive Toronto `from` date and an exclusive `to` date. List endpoints return JSON arrays, including `[]` for an empty result.
+- JSON uses camel case. Resource, category, and booking IDs are positive integers. Catalog `category` filters by category ID. Submit dates in `YYYY-MM-DD` and times in `HH:mm` for Toronto. Return booking timestamps as UTC. Calendar requests use an inclusive Toronto `from` date and an exclusive `to` date, with `10000-01-01` reserved for the end of the final supported range. List endpoints return JSON arrays, including `[]` for an empty result.
 - Return `400` for invalid input, `401` for invalid or absent authentication, `403` for denied role or ownership, `404` for unknown resources or bookings, `409` for current-state conflicts, and retryable `503` for temporary lock failures. Token issuance, booking, and catalog errors use `application/problem+json` with a human-readable `title` and numeric `status`. A `400` with validation errors also includes an `errors` object that maps camel-case request field names to arrays of messages. Use the empty string key for a message that applies to the whole request.
 
 ## Endpoint groups
@@ -31,7 +31,7 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 | `GET /api/admin/bookings/{id}` | Admin | Returns `200` with the booking, its effective status, and `ownerId`. Use this to check the outcome after an interrupted decision. |
 | `POST /api/admin/bookings/{id}/approve` | Admin | Takes no request body. Returns `200` with the Approved booking response. An overlap with an Approved booking returns `409` and preserves Pending. |
 | `POST /api/admin/bookings/{id}/reject` | Admin | Takes no request body. Returns `200` with the Rejected booking response. |
-| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. |
+| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. Bookings are ordered by start and then ID, and each status is the effective status. Returns `400` with a `from` or `to` validation error for a missing or invalid date, when `to` is not after `from`, or when the range exceeds 31 days. A Member receives `403`. |
 
 ## Shared payloads
 
@@ -103,7 +103,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 [{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
 ```
 
-`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings.
+`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings. Each range boundary uses the first valid instant of its Toronto date. Use `to=10000-01-01` as the exclusive boundary to include the last supported date, `9999-12-31`. The 31-day limit still applies.
 
 `GET /api/resources/10/availability?date=2026-12-07`
 

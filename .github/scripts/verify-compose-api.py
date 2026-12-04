@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 API_URL = "http://127.0.0.1:" + os.environ.get("API_HOST_PORT", "5081")
-BOOKING_DATE = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+BOOKING_DATE = os.environ.get("BOOKING_FIXTURE_DATE") or (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
 
 
 def exchange(path, *, token=None, body=None, method=None, base_url=API_URL):
@@ -291,6 +291,33 @@ def run_api(environment, overrides):
         subprocess.run(["docker", "stop", container_id], check=True, timeout=30)
 
 
+def verify_calendar(member, admin):
+    # The Admin calendar returns every booking that intersects the Toronto week, in start order.
+    day = datetime.date.fromisoformat(BOOKING_DATE)
+    monday = day - datetime.timedelta(days=day.weekday())
+    next_monday = monday + datetime.timedelta(days=7)
+    path = f"/api/admin/calendar?from={monday}&to={next_monday}"
+    request(path, 403, token=member)
+    week = request(path, 200, token=admin)
+
+    # SQL Server computes the same Toronto boundaries independently of the API code.
+    expected = sql(f"""
+        SELECT Id FROM Bookings
+        WHERE StartUtc < (CAST('{next_monday}' AS datetime2) AT TIME ZONE 'Eastern Standard Time')
+            AND EndUtc > (CAST('{monday}' AS datetime2) AT TIME ZONE 'Eastern Standard Time')
+        ORDER BY StartUtc, Id;
+    """).split()
+    assert [str(booking["id"]) for booking in week] == expected, (week, expected)
+    assert any(booking["status"] == "Approved" for booking in week)
+    assert "Study Room 1" in {booking["resourceName"] for booking in week}, "Retired resource history is missing."
+    assert all(booking["startUtc"].endswith("Z") for booking in week)
+    assert request("/api/admin/calendar?from=2001-01-01&to=2001-01-08", 200, token=admin) == []
+    assert request("/api/admin/calendar?from=1919-03-31&to=1919-04-07", 200, token=admin) == []
+    assert request("/api/admin/calendar?from=9999-12-27&to=10000-01-01", 200, token=admin) == []
+    assert "to" in request(f"/api/admin/calendar?from={next_monday}&to={monday}", 400, token=admin)["errors"]
+    print(f"Admin calendar returned {len(week)} bookings for the Toronto week of {monday}.")
+
+
 def wait_until_ready(url, container_id, timeout=60):
     deadline = time.monotonic() + timeout
     while True:
@@ -423,6 +450,7 @@ def main():
     verify_review(token, other_token, admin_token)
     verify_review_deadlock(token, admin_token)
     verify_runtime_permissions(token, admin_token)
+    verify_calendar(token, admin_token)
     verify_concurrent_identity_startup()
     print("Booking checks passed against SQL Server.")
 
