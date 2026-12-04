@@ -100,7 +100,7 @@ public sealed class BookingService(BookingDbContext database, TimeProvider clock
         int id, int resourceId, string resourceName, DateTimeOffset startUtc, DateTimeOffset endUtc,
         BookingStatus status, DateTimeOffset now) =>
         new(id, resourceId, resourceName, startUtc.UtcDateTime, endUtc.UtcDateTime,
-            status == BookingStatus.Pending && startUtc <= now ? "Expired" : status.ToString());
+            Booking.EffectiveStatusAt(status, startUtc, now));
 }
 
 public sealed record BookingCreation(

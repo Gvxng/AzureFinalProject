@@ -8,7 +8,7 @@ namespace CampusResourceBooking.Mvc.Controllers;
 
 [Authorize(Roles = "Member,Admin")]
 [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
-public sealed class BookingsController(BookingApiClient bookingApi) : Controller
+public sealed class BookingsController(BookingApiClient bookingApi, ILogger<BookingsController> logger) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -54,6 +54,11 @@ public sealed class BookingsController(BookingApiClient bookingApi) : Controller
             }
 
             AddBookingError(status, problem, form);
+        }
+        else
+        {
+            logger.LogInformation("Booking operation {BookingOperation} returned {BookingOutcome} for resource {ResourceId}.",
+                "Request", "ValidationFailed", id);
         }
 
         var (resourceStatus, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);

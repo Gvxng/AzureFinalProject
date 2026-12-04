@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CampusResourceBooking.Api.Data;
@@ -7,11 +8,34 @@ namespace CampusResourceBooking.Api.Data;
 public sealed class IdentityInitializer(
     RoleManager<IdentityRole> roles,
     UserManager<IdentityUser> users,
-    IOptions<IdentitySeedOptions> options)
+    IOptions<IdentitySeedOptions> options,
+    BookingDbContext database)
 {
     private static readonly string[] RequiredRoles = ["Member", "Admin"];
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync() => InitializeAsync(CancellationToken.None);
+
+    public async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        if (!database.Database.IsRelational())
+        {
+            await SeedAsync();
+            return;
+        }
+
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Both startup and --initialize use the same database lock before checking Identity rows.
+        if (!await SqlApplicationLock.TryAcquireAsync(
+            transaction, "CampusResourceBooking:IdentitySeed", 15000, cancellationToken))
+        {
+            throw new TimeoutException("Another API instance is initializing the Identity store.");
+        }
+
+        await SeedAsync();
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task SeedAsync()
     {
         var accounts = options.Value.Users;
         var emailValidator = new EmailAddressAttribute();

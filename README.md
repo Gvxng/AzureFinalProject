@@ -1,5 +1,7 @@
 # Campus Resource Booking
 
+**[Open the live app on Azure](https://app-campus-booking-mvc-4a9f.azurewebsites.net/)**
+
 Campus Resource Booking is a web application for reserving campus classrooms, study rooms, computer labs, and equipment such as projectors and audiovisual kits.
 
 Members will be able to browse the catalog, check availability, request a time, and track or cancel their own bookings. Admins will manage the catalog, approve or reject requests, and view bookings on a weekly calendar. The booking rules allow back-to-back reservations and prevent overlapping approved bookings for the same resource.

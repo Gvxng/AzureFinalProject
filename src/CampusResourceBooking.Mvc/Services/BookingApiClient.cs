@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -7,15 +8,23 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace CampusResourceBooking.Mvc.Services;
 
-public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor httpContext)
+public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor httpContext, ILogger<BookingApiClient> logger)
 {
     public const string AccessTokenName = "access_token";
 
-    public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
+    public async Task<(bool IsReady, string? BuildId)> GetReadinessAsync(CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/health/ready");
         using var response = await SendAsync(request, cancellationToken);
-        return response?.IsSuccessStatusCode == true;
+        if (response?.IsSuccessStatusCode != true)
+        {
+            return (false, null);
+        }
+
+        var buildId = response.Headers.TryGetValues("X-Booking-Build", out var values)
+            ? values.FirstOrDefault()
+            : null;
+        return (true, buildId);
     }
 
     public async Task<(HttpStatusCode Status, TokenResponse? Token)> SignInAsync(
@@ -98,6 +107,34 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         CancellationToken cancellationToken) =>
         GetJsonAsync<List<BookingSummary>>("/api/bookings/mine", cancellationToken);
 
+    public Task<(HttpStatusCode Status, List<BookingSummary>? Bookings)> GetPendingBookingsAsync(
+        CancellationToken cancellationToken) =>
+        GetJsonAsync<List<BookingSummary>>("/api/admin/bookings", cancellationToken);
+
+    public Task<(HttpStatusCode Status, BookingSummary? Booking)> GetReviewBookingAsync(
+        int id, CancellationToken cancellationToken) =>
+        GetJsonAsync<BookingSummary>($"/api/admin/bookings/{id}", cancellationToken);
+
+    public Task<(HttpStatusCode Status, BookingProblem? Problem)> ApproveBookingAsync(
+        int id, CancellationToken cancellationToken) =>
+        ReviewBookingAsync($"/api/admin/bookings/{id}/approve", "Approve", id, cancellationToken);
+
+    public Task<(HttpStatusCode Status, BookingProblem? Problem)> RejectBookingAsync(
+        int id, CancellationToken cancellationToken) =>
+        ReviewBookingAsync($"/api/admin/bookings/{id}/reject", "Reject", id, cancellationToken);
+
+    private async Task<(HttpStatusCode Status, BookingProblem? Problem)> ReviewBookingAsync(
+        string path, string operation, int id, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        using var response = await SendWithTokenAsync(request, cancellationToken);
+        var result = await ReadBookingProblemAsync(response, cancellationToken);
+        logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for booking {BookingId}.",
+            operation, BookingOutcome(response), id);
+        return result;
+    }
+
     public async Task<(HttpStatusCode Status, BookingProblem? Problem)> RequestBookingAsync(
         BookingForm form, CancellationToken cancellationToken)
     {
@@ -106,6 +143,20 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
             Content = JsonContent.Create(new { form.ResourceId, form.Date, form.StartTime, form.EndTime })
         };
         using var response = await SendWithTokenAsync(request, cancellationToken);
+        var result = await ReadBookingProblemAsync(response, cancellationToken);
+        logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for resource {ResourceId}.",
+            "Request", BookingOutcome(response), form.ResourceId);
+        return result;
+    }
+
+    private static string BookingOutcome(HttpResponseMessage? response) => response is null
+        ? "UpstreamUnavailable"
+        : ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
+
+    private static async Task<(HttpStatusCode Status, BookingProblem? Problem)> ReadBookingProblemAsync(
+        HttpResponseMessage? response, CancellationToken cancellationToken)
+    {
         var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
         if (response is null || status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict))
         {
