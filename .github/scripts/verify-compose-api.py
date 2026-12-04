@@ -111,6 +111,46 @@ def verify_lock_timeout(token):
     assert create(token, booking_payload(11), 201)["status"] == "Pending"
 
 
+def verify_review_deadlock(member, admin):
+    resource_id = 15
+    booking = create(member, booking_payload(resource_id), 201)
+    route = f"/api/admin/bookings/{booking['id']}/approve"
+    ready_key = f"BookingReviewDeadlockFixture:{booking['id']}"
+    resource_key = f"CampusResourceBooking:Resource:{resource_id}"
+
+    # Hold the booking row until the API holds the resource lock and waits on our row.
+    with subprocess.Popen(sql_command(f"""
+        SET DEADLOCK_PRIORITY HIGH;
+        BEGIN TRANSACTION;
+        UPDATE Bookings SET Status = Status WHERE Id = {booking['id']};
+        DECLARE @result int;
+        EXEC @result = sys.sp_getapplock @Resource = N'{ready_key}', @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction', @LockTimeout = 0;
+        IF @result < 0 THROW 50000, 'Could not signal fixture readiness.', 1;
+        DECLARE @deadline datetime2 = DATEADD(second, 10, SYSUTCDATETIME());
+        WHILE NOT EXISTS (SELECT 1 FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID)
+        BEGIN
+            IF SYSUTCDATETIME() >= @deadline THROW 50001, 'API did not wait on the fixture row.', 1;
+            WAITFOR DELAY '00:00:00.100';
+        END;
+        EXEC @result = sys.sp_getapplock @Resource = N'{resource_key}', @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction', @LockTimeout = 12000;
+        IF @result < 0 THROW 50002, 'Fixture did not survive the deadlock.', 1;
+        ROLLBACK TRANSACTION;
+    """)) as fixture:
+        deadline = time.monotonic() + 8
+        while sql(f"SELECT APPLOCK_TEST('public', N'{ready_key}', 'Exclusive', 'Session');") != "0":
+            assert fixture.poll() is None and time.monotonic() < deadline, "Deadlock fixture did not start."
+            time.sleep(0.1)
+        problem = request(route, 503, token=admin, method="POST")
+        assert problem["retryable"] is True
+
+    assert fixture.returncode == 0
+    assert sql(f"SELECT Status FROM Bookings WHERE Id = {booking['id']};") == "Pending"
+    assert request(route, 200, token=admin, method="POST")["status"] == "Approved"
+    print("SQL Server deadlock returned retryable 503, preserved Pending, and allowed a later approval.")
+
+
 def verify_review(member, other_member, admin):
     resource_id = 13
     first = create(member, booking_payload(resource_id), 201)
@@ -118,6 +158,9 @@ def verify_review(member, other_member, admin):
     queue = request("/api/admin/bookings", 200, token=admin)
     assert {row["id"] for row in queue if row["resourceId"] == resource_id} == {first["id"], second["id"]}
     assert all(row["ownerId"] for row in queue)
+    for action in ("approve", "reject"):
+        request(f"/api/admin/bookings/{first['id']}/{action}", 403, token=member, method="POST")
+        request(f"/api/admin/bookings/2147483647/{action}", 404, token=admin, method="POST")
 
     start_line = threading.Barrier(2, timeout=10)
 
@@ -192,8 +235,8 @@ def main():
     assert request("/api/bookings/mine", 200, token=other_token) == [other_booking]
     assert request("/api/bookings/mine", 200, token=admin_token) == []
 
-    # Set a fixture status directly so the test does not depend on the future approval endpoint.
-    sql(f"UPDATE Bookings SET Status = N'Approved' WHERE Id = {booking_id};")
+    decision = request(f"/api/admin/bookings/{booking_id}/approve", 200, token=admin_token, method="POST")
+    assert decision["status"] == "Approved"
     overlap = create(admin_token, booking_payload(9, "09:15", "09:45"), 409)
     assert "existingBookingId" not in overlap and "overlaps" in overlap["title"]
     reserved = create(other_token, payload, 409)
@@ -228,19 +271,23 @@ def main():
 
     verify_lock_timeout(token)
     verify_review(token, other_token, admin_token)
+    verify_review_deadlock(token, admin_token)
     print("Booking checks passed against SQL Server.")
 
 
 def verify_sql_outage():
     token = sign_in("MEMBER_1")["accessToken"]
+    admin = sign_in("ADMIN_1")["accessToken"]
     # This mode runs last. The CI cleanup removes the disposable stack after the outage.
     subprocess.run(["docker", "compose", "stop", "sql"], check=True, timeout=30)
     history_error = request("/api/bookings/mine", 500, token=token)
     creation_error = create(token, booking_payload(12), 500)
-    for problem in (history_error, creation_error):
+    review_error = request("/api/admin/bookings", 500, token=admin)
+    decision_error = request("/api/admin/bookings/1/approve", 500, token=admin, method="POST")
+    for problem in (history_error, creation_error, review_error, decision_error):
         assert problem["status"] == 500 and problem["title"]
         assert not problem.get("detail")
-    print("Both booking endpoints returned Problem Details with SQL Server stopped.")
+    print("Booking and review endpoints returned Problem Details with SQL Server stopped.")
 
 
 if __name__ == "__main__":
