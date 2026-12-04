@@ -12,6 +12,8 @@ public sealed class Booking
     public DateTimeOffset StartUtc { get; set; }
     public DateTimeOffset EndUtc { get; set; }
     public BookingStatus Status { get; set; }
+
+    public bool CanBeReviewedAt(DateTimeOffset now) => Status == BookingStatus.Pending && StartUtc > now;
 }
 
 public enum BookingStatus

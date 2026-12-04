@@ -45,6 +45,7 @@ public class BookingWindowTests
     [InlineData(90, 150, BookingStatus.Approved, true)]
     [InlineData(30, 150, BookingStatus.Approved, true)]
     [InlineData(75, 105, BookingStatus.Approved, true)]
+    [InlineData(60, 120, BookingStatus.Approved, true)]
     [InlineData(60, 120, BookingStatus.Pending, false)]
     public void OnlyApprovedIntervalsWithTimeInCommonConflict(
         int reservedStart, int reservedEnd, BookingStatus status, bool expected)
@@ -62,5 +63,20 @@ public class BookingWindowTests
         var overlaps = request.ApprovedOverlap().Compile()(booking);
 
         Assert.Equal(expected, overlaps);
+    }
+
+    [Theory]
+    [InlineData(1, BookingStatus.Pending, true)]
+    [InlineData(0, BookingStatus.Pending, false)]
+    [InlineData(-1, BookingStatus.Pending, false)]
+    [InlineData(1, BookingStatus.Approved, false)]
+    [InlineData(1, BookingStatus.Rejected, false)]
+    [InlineData(1, BookingStatus.Cancelled, false)]
+    public void ReviewEligibilityClosesAtTheRequestedStart(int secondsUntilStart, BookingStatus status, bool expected)
+    {
+        var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+        var booking = new Booking { OwnerId = "member", Status = status, StartUtc = now.AddSeconds(secondsUntilStart) };
+
+        Assert.Equal(expected, booking.CanBeReviewedAt(now));
     }
 }

@@ -1,6 +1,7 @@
 """Verify the API against the disposable Compose stack created by CI."""
 import argparse
 import concurrent.futures
+from contextlib import contextmanager
 import datetime
 import json
 import os
@@ -14,13 +15,13 @@ API_URL = "http://127.0.0.1:" + os.environ.get("API_HOST_PORT", "5081")
 BOOKING_DATE = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
 
 
-def exchange(path, *, token=None, body=None):
+def exchange(path, *, token=None, body=None, method=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    message = urllib.request.Request(API_URL + path, data=data, headers=headers)
+    message = urllib.request.Request(API_URL + path, data=data, headers=headers, method=method)
     try:
         response = urllib.request.urlopen(message, timeout=25)
     except urllib.error.HTTPError as failure:
@@ -80,8 +81,9 @@ def create(token, payload, expected):
     return request("/api/bookings", expected, token=token, body=payload)
 
 
-def verify_lock_timeout(token):
-    key = "CampusResourceBooking:Resource:11"
+@contextmanager
+def hold_resource_lock(resource_id):
+    key = f"CampusResourceBooking:Resource:{resource_id}"
     with subprocess.Popen(sql_command(f"""
         BEGIN TRANSACTION;
         DECLARE @result int;
@@ -95,12 +97,69 @@ def verify_lock_timeout(token):
         while sql(f"SELECT APPLOCK_TEST('public', N'{key}', 'Exclusive', 'Session');") != "0":
             assert lock_session.poll() is None and time.monotonic() < deadline, "Fixture lock did not start."
             time.sleep(0.1)
+        yield
+
+    assert lock_session.returncode == 0
+
+
+def verify_lock_timeout(token):
+    with hold_resource_lock(11):
         result = create(token, booking_payload(11), 503)
         assert result["retryable"] is True
 
-    assert lock_session.returncode == 0
     assert sql("SELECT COUNT(*) FROM Bookings WHERE ResourceId = 11;") == "0"
     assert create(token, booking_payload(11), 201)["status"] == "Pending"
+
+
+def verify_review(member, other_member, admin):
+    resource_id = 13
+    first = create(member, booking_payload(resource_id), 201)
+    second = create(other_member, booking_payload(resource_id), 201)
+    queue = request("/api/admin/bookings", 200, token=admin)
+    assert {row["id"] for row in queue if row["resourceId"] == resource_id} == {first["id"], second["id"]}
+    assert all(row["ownerId"] for row in queue)
+
+    start_line = threading.Barrier(2, timeout=10)
+
+    def approve(booking):
+        start_line.wait()
+        return exchange(f"/api/admin/bookings/{booking['id']}/approve", token=admin, method="POST")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+        jobs = [workers.submit(approve, booking) for booking in (first, second)]
+        (success, approved), (conflict, problem) = sorted(
+            (job.result() for job in jobs), key=lambda result: result[0])
+    assert (success, conflict) == (200, 409)
+    assert approved["status"] == "Approved" and "overlaps" in problem["title"]
+    assert sql(f"SELECT Status FROM Bookings WHERE ResourceId = {resource_id} ORDER BY Status;").splitlines() == [
+        "Approved", "Pending"
+    ]
+    print("Simultaneous SQL Server approvals returned 200 and 409 and persisted one Approved and one Pending.")
+
+    pending = next(booking for booking in (first, second) if booking["id"] != approved["id"])
+    route = f"/api/admin/bookings/{pending['id']}"
+    with hold_resource_lock(resource_id):
+        for action in ("approve", "reject"):
+            retry = request(route + "/" + action, 503, token=admin, method="POST")
+            assert retry["retryable"] is True
+    assert sql(f"SELECT Status FROM Bookings WHERE Id = {pending['id']};") == "Pending"
+    assert request(route + "/reject", 200, token=admin, method="POST")["status"] == "Rejected"
+    request(route + "/approve", 409, token=admin, method="POST")
+    for start, end in (("08:30", "09:00"), ("09:30", "10:00")):
+        adjacent = create(member, booking_payload(resource_id, start, end), 201)
+        decision = request(f"/api/admin/bookings/{adjacent['id']}/approve", 200, token=admin, method="POST")
+        assert decision["status"] == "Approved"
+
+    expired = create(member, booking_payload(resource_id, "10:00", "10:30"), 201)
+    sql(f"""
+        UPDATE Bookings
+        SET StartUtc = DATEADD(hour, -2, SYSDATETIMEOFFSET()), EndUtc = DATEADD(hour, -1, SYSDATETIMEOFFSET())
+        WHERE Id = {expired['id']};
+    """)
+    assert expired["id"] not in {booking["id"] for booking in request("/api/admin/bookings", 200, token=admin)}
+    for action in ("approve", "reject"):
+        request(f"/api/admin/bookings/{expired['id']}/{action}", 409, token=admin, method="POST")
+    assert sql(f"SELECT Status FROM Bookings WHERE Id = {expired['id']};") == "Pending"
 
 
 def main():
@@ -168,6 +227,7 @@ def main():
     create(token, booking_payload(9, "15:00", "15:30"), 409)
 
     verify_lock_timeout(token)
+    verify_review(token, other_token, admin_token)
     print("Booking checks passed against SQL Server.")
 
 
