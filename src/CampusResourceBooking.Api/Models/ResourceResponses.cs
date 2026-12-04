@@ -14,6 +14,7 @@ public sealed class ResourceWriteRequest
     [Range(1, int.MaxValue, ErrorMessage = "Select a valid resource category.")]
     public int CategoryId { get; init; }
 
+    [Required(AllowEmptyStrings = true, ErrorMessage = "Supply a description or an empty string.")]
     [StringLength(500, ErrorMessage = "The description cannot be longer than 500 characters.")]
     public string? Description { get; init; }
 }

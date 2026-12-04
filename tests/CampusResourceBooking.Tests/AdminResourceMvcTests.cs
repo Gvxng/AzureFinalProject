@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CampusResourceBooking.Tests;
@@ -140,6 +142,54 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.DoesNotContain("No Token Room", await browser.GetStringAsync("/Resources"));
+    }
+
+    [Theory]
+    [InlineData("/AdminResources/Create")]
+    [InlineData("/AdminResources/Edit/1")]
+    public async Task WriteAndCategoryOutageKeepsTheFormAndSelectedCategory(string path)
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddHttpClient("BookingApi")
+                .ConfigurePrimaryHttpMessageHandler(() => new CatalogOutageHandler(api.Server.CreateHandler()))));
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+
+        using var response = await PostFormAsync(browser, path, new()
+        {
+            ["Name"] = "Kept resource name", ["CategoryId"] = "2", ["Description"] = "Kept description"
+        });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Category choices are temporarily unavailable.", html);
+        Assert.Contains("Kept resource name", html);
+        Assert.Contains("Kept description", html);
+        Assert.Contains("Selected category #2", html);
+        Assert.Contains($"action=\"{path}\"", html);
+    }
+
+    private sealed class CatalogOutageHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private bool writeFailed;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri?.AbsolutePath;
+            if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Put) &&
+                path?.StartsWith("/api/admin/resources", StringComparison.Ordinal) == true)
+            {
+                writeFailed = true;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+
+            if (writeFailed && path == "/api/categories")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     // Opens the form first to read its antiforgery token, then submits the fields.

@@ -74,42 +74,30 @@ def verify_catalog(token):
     print("Repeat initialization preserved catalog edits and retirement.")
 
 
-def write_resource(method, path, expected, token, body):
-    # Small PUT/POST helper for the Admin resource checks.
-    message = urllib.request.Request(API_URL + path, data=json.dumps(body).encode(), method=method,
-                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    try:
-        response = urllib.request.urlopen(message, timeout=25)
-    except urllib.error.HTTPError as failure:
-        response = failure
-    with response:
-        assert response.status == expected, f"{method} {path}: expected {expected}, got {response.status}"
-        return json.load(response)
-
-
-def verify_admin_resources(member_token):
-    # Admins create and edit resources in SQL Server. Members receive 403 and change nothing.
-    admin_token = sign_in("ADMIN_1")["accessToken"]
+def verify_admin_resources(member, admin, base_url):
+    # Exercise writes against the API that uses the deployment-style SQL account.
+    route = "/api/admin/resources"
     body = {"name": "Media Lab C-130", "categoryId": 3, "description": "Twelve editing stations."}
-    write_resource("POST", "/api/admin/resources", 403, member_token, body)
-    invalid = write_resource("POST", "/api/admin/resources", 400, admin_token, body | {"categoryId": 99})
+    request(route, 403, token=member, body=body, base_url=base_url)
+    invalid = request(route, 400, token=admin, body=body | {"categoryId": 99}, base_url=base_url)
     assert list(invalid["errors"]) == ["categoryId"], invalid
 
-    created = write_resource("POST", "/api/admin/resources", 201, admin_token, body)
-    path = f"/api/admin/resources/{created['id']}"
-    assert request(f"/api/resources/{created['id']}", 200, token=member_token) == created
+    created = request(route, 201, token=admin, body=body, base_url=base_url)
+    path = f"{route}/{created['id']}"
+    details = f"/api/resources/{created['id']}"
+    assert request(details, 200, token=member, base_url=base_url) == created
 
     edited = {"name": "Media Lab C-131", "categoryId": 3, "description": "Fourteen editing stations."}
-    write_resource("PUT", path, 403, member_token, edited | {"name": "Member edit"})
-    updated = write_resource("PUT", path, 200, admin_token, edited)
-    assert updated == {"id": created["id"], "name": "Media Lab C-131",
-                       "category": {"id": 3, "name": "Lab"}, "description": "Fourteen editing stations."}
-    assert request(f"/api/resources/{created['id']}", 200, token=member_token) == updated
-    assert [item["id"] for item in request("/api/resources?search=media&category=3", 200, token=member_token)] \
-        == [created["id"]]
-    assert sql(f"SELECT CONCAT(Name, '|', CategoryId, '|', IsRetired) FROM Resources WHERE Id = {created['id']};") \
-        == "Media Lab C-131|3|0"
-    print("Admin resource creation and editing persisted in SQL Server.")
+    request(path, 403, token=member, body=edited | {"name": "Member edit"}, method="PUT", base_url=base_url)
+    updated = request(path, 200, token=admin, body=edited, method="PUT", base_url=base_url)
+    assert updated == {"id": created["id"], "name": edited["name"],
+                       "category": {"id": 3, "name": "Lab"}, "description": edited["description"]}
+    assert request(details, 200, token=member, base_url=base_url) == updated
+    assert [item["id"] for item in request("/api/resources?search=media&category=3", 200,
+                                          token=member, base_url=base_url)] == [created["id"]]
+    stored = sql(f"SELECT CONCAT(Name, '|', CategoryId, '|', IsRetired) FROM Resources WHERE Id = {created['id']};")
+    assert stored == "Media Lab C-131|3|0", stored
+    print("Admin resource creation and editing passed with the restricted SQL runtime account.")
 
 
 def booking_payload(resource_id, start="09:00", end="09:30"):
@@ -257,7 +245,7 @@ def verify_review(member, other_member, admin):
 
 
 def verify_runtime_permissions(member, admin):
-    # Give a disposable SQL login the same least-privilege booking grants as the Azure runtime.
+    # Give the disposable SQL login the Azure runtime's catalog and booking grants.
     password = "Aa1!" + secrets.token_hex(24)
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::add-mask::{password}", flush=True)
@@ -266,7 +254,8 @@ def verify_runtime_permissions(member, admin):
         CREATE USER [booking_runtime_fixture] FOR LOGIN [booking_runtime_fixture];
         GRANT SELECT ON OBJECT::dbo.[__EFMigrationsHistory] TO [booking_runtime_fixture];
         GRANT SELECT ON OBJECT::dbo.ResourceCategories TO [booking_runtime_fixture];
-        GRANT SELECT ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
+        GRANT SELECT, INSERT ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
+        GRANT UPDATE (Name, CategoryId, Description) ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
         GRANT SELECT, INSERT ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
         GRANT UPDATE (Status) ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
     """)
@@ -278,6 +267,7 @@ def verify_runtime_permissions(member, admin):
         BookingDatabase__LocalPassword=password)
     with run_api(runtime_env, ("ConnectionStrings__BookingDatabase", "BookingDatabase__LocalPassword")) as (runtime_url, container_id):
         wait_until_ready(runtime_url, container_id)
+        verify_admin_resources(member, admin, runtime_url)
         approved = request(f"/api/admin/bookings/{approve_id}/approve", 200,
                            token=admin, method="POST", base_url=runtime_url)
         rejected = request(f"/api/admin/bookings/{reject_id}/reject", 200,
@@ -369,7 +359,6 @@ def main():
     member_one = sign_in("MEMBER_1")
     token = member_one["accessToken"]
     verify_catalog(token)
-    verify_admin_resources(token)
     member_two = sign_in("MEMBER_2")
     other_token = member_two["accessToken"]
     admin_token = sign_in("ADMIN_1")["accessToken"]

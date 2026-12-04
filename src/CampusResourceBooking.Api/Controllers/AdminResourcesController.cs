@@ -1,82 +1,52 @@
 using System.ComponentModel.DataAnnotations;
-using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
+using CampusResourceBooking.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace CampusResourceBooking.Api.Controllers;
 
 [ApiController]
 [Route("api/admin/resources")]
 [Authorize(Roles = "Admin")]
-public sealed class AdminResourcesController(BookingDbContext context) : ControllerBase
+public sealed class AdminResourcesController(ResourceWriteService resources, ILogger<AdminResourcesController> logger) : ControllerBase
 {
-    // POST /api/admin/resources
     [HttpPost]
     public async Task<ActionResult<ResourceDetail>> Create(ResourceWriteRequest request, CancellationToken cancellationToken)
     {
-        var category = await FindCategoryAsync(request.CategoryId, cancellationToken);
-        if (category is null)
-        {
-            return InvalidCategory();
-        }
-
-        var resource = new Resource
-        {
-            Name = request.Name!.Trim(),
-            CategoryId = category.Id,
-            Description = request.Description?.Trim() ?? ""
-        };
-        context.Resources.Add(resource);
-        await context.SaveChangesAsync(cancellationToken);
-
-        return Created($"/api/resources/{resource.Id}", ToDetail(resource, category));
+        var result = await resources.CreateAsync(request, cancellationToken);
+        LogOutcome("Create", result.Status, result.Resource?.Id);
+        return result.Resource is { } resource
+            ? Created($"/api/resources/{resource.Id}", resource)
+            : WriteFailure(result.Status);
     }
 
-    // PUT /api/admin/resources/10
     [HttpPut("{id}")]
     public async Task<ActionResult<ResourceDetail>> Update(
         [FromRoute, Range(1, int.MaxValue, ErrorMessage = "The resource ID must be a positive integer.")] int id,
         ResourceWriteRequest request, CancellationToken cancellationToken)
     {
-        var resource = await context.Resources.FindAsync([id], cancellationToken);
-        if (resource is null)
-        {
-            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Resource not found.");
-        }
-
-        if (resource.IsRetired)
-        {
-            return Problem(statusCode: StatusCodes.Status409Conflict,
-                title: "This resource has been retired and can no longer be edited.");
-        }
-
-        var category = await FindCategoryAsync(request.CategoryId, cancellationToken);
-        if (category is null)
-        {
-            return InvalidCategory();
-        }
-
-        resource.Name = request.Name!.Trim();
-        resource.CategoryId = category.Id;
-        resource.Description = request.Description?.Trim() ?? "";
-        await context.SaveChangesAsync(cancellationToken);
-
-        return Ok(ToDetail(resource, category));
+        var result = await resources.UpdateAsync(id, request, cancellationToken);
+        LogOutcome("Edit", result.Status, id);
+        return result.Resource is { } resource ? Ok(resource) : WriteFailure(result.Status);
     }
 
-    private Task<ResourceCategory?> FindCategoryAsync(int categoryId, CancellationToken cancellationToken) =>
-        context.ResourceCategories.AsNoTracking()
-            .FirstOrDefaultAsync(category => category.Id == categoryId, cancellationToken);
+    private void LogOutcome(string operation, ResourceWriteStatus status, int? id) =>
+        logger.LogInformation("Resource operation {ResourceOperation} returned {ResourceOutcome} for resource {ResourceId}.",
+            operation, status.ToString(), id);
 
-    // A positive category ID that is not in the seed gets the same field error as an invalid one.
-    private ActionResult InvalidCategory() =>
-        ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
-        {
-            ["categoryId"] = ["Select a valid resource category."]
-        }));
-
-    private static ResourceDetail ToDetail(Resource resource, ResourceCategory category) =>
-        new(resource.Id, resource.Name, new CategoryResponse(category.Id, category.Name), resource.Description);
+    private ActionResult WriteFailure(ResourceWriteStatus status) => status switch
+    {
+        ResourceWriteStatus.InvalidCategory =>
+            ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                ["categoryId"] = ["Select a valid resource category."]
+            })),
+        ResourceWriteStatus.NotFound =>
+            Problem(statusCode: StatusCodes.Status404NotFound, title: "Resource not found."),
+        ResourceWriteStatus.Retired =>
+            Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "This resource has been retired and can no longer be edited."),
+        _ => throw new InvalidOperationException($"Unexpected resource write status: {status}.")
+    };
 }

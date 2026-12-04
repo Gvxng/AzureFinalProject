@@ -33,7 +33,7 @@ public sealed class AdminResourcesController(BookingApiClient bookingApi) : Cont
 
     // GET /AdminResources/Edit/10
     [HttpGet]
-    public async Task<IActionResult> Edit(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Edit([FromRoute] int id, CancellationToken cancellationToken)
     {
         if (id <= 0)
         {
@@ -57,7 +57,7 @@ public sealed class AdminResourcesController(BookingApiClient bookingApi) : Cont
 
     // POST /AdminResources/Edit/10
     [HttpPost]
-    public async Task<IActionResult> Edit(int id, ResourceForm form, CancellationToken cancellationToken)
+    public async Task<IActionResult> Edit([FromRoute] int id, ResourceForm form, CancellationToken cancellationToken)
     {
         if (id <= 0)
         {
@@ -128,12 +128,25 @@ public sealed class AdminResourcesController(BookingApiClient bookingApi) : Cont
     private async Task<IActionResult> ShowFormAsync(ResourceForm form, CancellationToken cancellationToken)
     {
         var (status, categories) = await bookingApi.GetCategoriesAsync(cancellationToken);
-        if (categories is null)
+        if (categories is null && status is (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
         {
             return await this.HandleApiFailureAsync(status);
         }
 
-        form.Categories = categories;
+        if (categories is null)
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            ModelState.AddModelError(string.Empty,
+                "Category choices are temporarily unavailable. You can retry with your selected category or reload for the full list.");
+            form.Categories = form.CategoryId is > 0
+                ? [new ResourceCategory(form.CategoryId.Value, $"Selected category #{form.CategoryId}")]
+                : [];
+        }
+        else
+        {
+            form.Categories = categories;
+        }
+
         return View(form.Id is null ? nameof(Create) : nameof(Edit), form);
     }
 }

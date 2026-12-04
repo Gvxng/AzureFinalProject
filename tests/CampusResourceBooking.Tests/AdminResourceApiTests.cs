@@ -97,6 +97,8 @@ public sealed class AdminResourceApiTests(AuthApiFactory api) : IClassFixture<Au
     [InlineData("""{"name":"Room","categoryId":0,"description":""}""", "categoryId")]
     [InlineData("""{"name":"Room","categoryId":99,"description":""}""", "categoryId")]
     [InlineData("""{"name":"Room","categoryId":"2","description":""}""", "categoryId")]
+    [InlineData("""{"name":"Room","categoryId":1}""", "description")]
+    [InlineData("""{"name":"Room","categoryId":1,"description":null}""", "description")]
     public async Task InvalidWriteBodyReturnsFieldValidationProblem(string json, string expectedField)
     {
         using var admin = await api.CreateSignedInClientAsync(AdminIndex);

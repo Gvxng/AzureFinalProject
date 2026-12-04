@@ -63,9 +63,10 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         };
         using var response = await SendWithTokenAsync(request, cancellationToken);
         var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
+        var operation = method == HttpMethod.Post ? "Create" : "Edit";
         try
         {
-            return status switch
+            (HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem) outcome = status switch
             {
                 HttpStatusCode.OK or HttpStatusCode.Created =>
                     (status, await response!.Content.ReadFromJsonAsync<ResourceDetail>(cancellationToken), null),
@@ -73,12 +74,20 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
                     (status, null, await response!.Content.ReadFromJsonAsync<ApiProblem>(cancellationToken)),
                 _ => (status, null, null)
             };
+            LogResourceOutcome(operation, UpstreamOutcome(response), outcome.Resource?.Id ?? form.Id, status);
+            return outcome;
         }
         catch (JsonException)
         {
+            LogResourceOutcome(operation, "InvalidResponse", form.Id, HttpStatusCode.ServiceUnavailable);
             return (HttpStatusCode.ServiceUnavailable, null, null);
         }
     }
+
+    private void LogResourceOutcome(string operation, string outcome, int? id, HttpStatusCode status) =>
+        logger.Log((int)status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Resource operation {ResourceOperation} returned {ResourceOutcome} for resource {ResourceId}.",
+            operation, outcome, id);
 
     public Task<(HttpStatusCode Status, List<ResourceSummary>? Resources)> GetResourcesAsync(
         string? search, int? category, CancellationToken cancellationToken)
@@ -131,7 +140,7 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         var result = await ReadBookingProblemAsync(response, cancellationToken);
         logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
             "Booking operation {BookingOperation} returned {BookingOutcome} for booking {BookingId}.",
-            operation, BookingOutcome(response), id);
+            operation, UpstreamOutcome(response), id);
         return result;
     }
 
@@ -146,11 +155,11 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         var result = await ReadBookingProblemAsync(response, cancellationToken);
         logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
             "Booking operation {BookingOperation} returned {BookingOutcome} for resource {ResourceId}.",
-            "Request", BookingOutcome(response), form.ResourceId);
+            "Request", UpstreamOutcome(response), form.ResourceId);
         return result;
     }
 
-    private static string BookingOutcome(HttpResponseMessage? response) => response is null
+    private static string UpstreamOutcome(HttpResponseMessage? response) => response is null
         ? "UpstreamUnavailable"
         : ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
 
