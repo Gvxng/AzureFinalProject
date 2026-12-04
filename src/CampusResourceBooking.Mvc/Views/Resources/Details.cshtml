@@ -19,6 +19,7 @@
 @if (User.IsInRole("Admin"))
 {
     <p><a asp-controller="AdminResources" asp-action="Edit" asp-route-id="@Model.Id">Edit this resource</a></p>
+    <p><a asp-controller="AdminResources" asp-action="Retire" asp-route-id="@Model.Id">Retire this resource</a></p>
 }
 
 <p><a asp-action="Index">Back to the catalog</a></p>

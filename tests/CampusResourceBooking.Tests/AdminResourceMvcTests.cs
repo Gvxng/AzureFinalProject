@@ -109,6 +109,7 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
     [Theory]
     [InlineData("/AdminResources/Create")]
     [InlineData("/AdminResources/Edit/1")]
+    [InlineData("/AdminResources/Retire/1")]
     public async Task MemberCannotOpenTheAdminForms(string path)
     {
         using var mvc = AuthenticatedMvc.CreateFactory(api);
@@ -121,6 +122,24 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
         Assert.Contains("/Account/AccessDenied", response.Headers.Location!.OriginalString);
         Assert.DoesNotContain("Add a resource", await browser.GetStringAsync("/Resources"));
         Assert.DoesNotContain("Edit this resource", await browser.GetStringAsync("/Resources/Details/1"));
+        Assert.DoesNotContain("Retire this resource", await browser.GetStringAsync("/Resources/Details/1"));
+    }
+
+    [Fact]
+    public async Task AdminRetirementRequiresPostAndAntiforgery()
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+        var path = "/AdminResources/Retire/1";
+
+        Assert.Contains("Retire resource", await browser.GetStringAsync(path));
+        Assert.NotEmpty(await AuthenticatedMvc.GetAntiforgeryTokenAsync(browser, path));
+        using var response = await browser.PostAsync(path, null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var active = await browser.GetAsync("/Resources/Details/1");
+        Assert.Equal(HttpStatusCode.OK, active.StatusCode);
     }
 
     [Theory]

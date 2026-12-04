@@ -35,6 +35,16 @@ public sealed class AdminResourcesController(ResourceWriteService resources, ILo
         logger.LogInformation("Resource operation {ResourceOperation} returned {ResourceOutcome} for resource {ResourceId}.",
             operation, status.ToString(), id);
 
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Retire(
+        [FromRoute, Range(1, int.MaxValue, ErrorMessage = "The resource ID must be a positive integer.")] int id,
+        CancellationToken cancellationToken)
+    {
+        var status = await resources.RetireAsync(id, cancellationToken);
+        LogOutcome("Retire", status, id);
+        return status == ResourceWriteStatus.RetiredSuccessfully ? NoContent() : WriteFailure(status);
+    }
+
     private ActionResult WriteFailure(ResourceWriteStatus status) => status switch
     {
         ResourceWriteStatus.InvalidCategory =>
@@ -47,6 +57,15 @@ public sealed class AdminResourcesController(ResourceWriteService resources, ILo
         ResourceWriteStatus.Retired =>
             Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "This resource has been retired and can no longer be edited."),
+        ResourceWriteStatus.ApprovedBookings =>
+            Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "An approved booking is underway or upcoming for this resource."),
+        ResourceWriteStatus.PendingBookings =>
+            Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "A future pending booking still needs review for this resource."),
+        ResourceWriteStatus.Retry =>
+            Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Resource retirement is temporarily unavailable.",
+                extensions: new Dictionary<string, object?> { ["retryable"] = true }),
         _ => throw new InvalidOperationException($"Unexpected resource write status: {status}.")
     };
 }

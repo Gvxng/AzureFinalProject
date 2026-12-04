@@ -89,6 +89,28 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
             "Resource operation {ResourceOperation} returned {ResourceOutcome} for resource {ResourceId}.",
             operation, outcome, id);
 
+    public async Task<(HttpStatusCode Status, ApiProblem? Problem)> RetireResourceAsync(
+        int id, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/admin/resources/{id}");
+        using var response = await SendWithTokenAsync(request, cancellationToken);
+        var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
+        LogResourceOutcome("Retire", UpstreamOutcome(response), id, status);
+        if (status != HttpStatusCode.Conflict)
+        {
+            return (status, null);
+        }
+
+        try
+        {
+            return (status, await response!.Content.ReadFromJsonAsync<ApiProblem>(cancellationToken));
+        }
+        catch (JsonException)
+        {
+            return (status, null);
+        }
+    }
+
     public Task<(HttpStatusCode Status, List<ResourceSummary>? Resources)> GetResourcesAsync(
         string? search, int? category, CancellationToken cancellationToken)
     {

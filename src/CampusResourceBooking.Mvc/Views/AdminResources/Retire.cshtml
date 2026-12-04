@@ -1,0 +1,8 @@
+@model CampusResourceBooking.Mvc.Models.ResourceDetail
+
+<h1>Retire @Model.Name?</h1>
+<p>This removes the resource from the active catalog and keeps its booking history.</p>
+<form asp-action="Retire" asp-route-id="@Model.Id" method="post">
+    <button type="submit">Retire resource</button>
+    <a asp-controller="Resources" asp-action="Details" asp-route-id="@Model.Id">Cancel</a>
+</form>

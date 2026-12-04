@@ -29,6 +29,8 @@ def exchange(path, *, token=None, body=None, method=None, base_url=API_URL):
         response = failure
 
     with response:
+        if response.status == 204:
+            return response.status, None
         if response.status >= 400:
             assert response.headers.get_content_type() == "application/problem+json"
         return response.status, json.load(response)
@@ -97,7 +99,11 @@ def verify_admin_resources(member, admin, base_url):
                                           token=member, base_url=base_url)] == [created["id"]]
     stored = sql(f"SELECT CONCAT(Name, '|', CategoryId, '|', IsRetired) FROM Resources WHERE Id = {created['id']};")
     assert stored == "Media Lab C-131|3|0", stored
-    print("Admin resource creation and editing passed with the restricted SQL runtime account.")
+    request(path, 403, token=member, method="DELETE", base_url=base_url)
+    request(path, 204, token=admin, method="DELETE", base_url=base_url)
+    request(details, 404, token=member, base_url=base_url)
+    assert sql(f"SELECT IsRetired FROM Resources WHERE Id = {created['id']};") == "1"
+    print("Admin creation, editing, and retirement passed with the restricted SQL runtime account.")
 
 
 def booking_payload(resource_id, start="09:00", end="09:30"):
@@ -135,6 +141,82 @@ def verify_lock_timeout(token):
 
     assert sql("SELECT COUNT(*) FROM Bookings WHERE ResourceId = 11;") == "0"
     assert create(token, booking_payload(11), 201)["status"] == "Pending"
+
+
+def race_request_and_retirement(resource_id, member, admin, retirement_first):
+    key = f"CampusResourceBooking:Resource:{resource_id}"
+    waiters = """SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_database_id = DB_ID()
+        AND resource_type = 'APPLICATION' AND request_status = 'WAIT';"""
+    retirement = f"/api/admin/resources/{resource_id}"
+    booking = booking_payload(resource_id) | {"date": (datetime.date.today() + datetime.timedelta(days=60)).isoformat()}
+    calls = [("/api/bookings", {"token": member, "body": booking}),
+             (retirement, {"token": admin, "method": "DELETE"})]
+    if retirement_first:
+        calls.reverse()
+
+    # Queue both HTTP calls on the same held SQL lock and control which enters the queue first.
+    with subprocess.Popen(sql_command(f"""
+        BEGIN TRANSACTION;
+        DECLARE @result int;
+        EXEC @result = sys.sp_getapplock @Resource = N'{key}', @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction', @LockTimeout = 0;
+        IF @result < 0 THROW 50000, 'Could not hold fixture lock.', 1;
+        DECLARE @description nvarchar(256) = (
+            SELECT resource_description FROM sys.dm_tran_locks
+            WHERE request_session_id = @@SPID AND resource_type = 'APPLICATION');
+        DECLARE @deadline datetime2 = DATEADD(second, 8, SYSUTCDATETIME());
+        WHILE (SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_database_id = DB_ID()
+            AND resource_type = 'APPLICATION' AND resource_description = @description AND request_status = 'WAIT') < 2
+        BEGIN
+            IF SYSUTCDATETIME() >= @deadline THROW 50001, 'Both requests did not queue on the resource lock.', 1;
+            WAITFOR DELAY '00:00:00.050';
+        END;
+        COMMIT TRANSACTION;
+    """)) as fixture, concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+        deadline = time.monotonic() + 8
+        while sql(f"SELECT APPLOCK_TEST('public', N'{key}', 'Exclusive', 'Session');") != "0":
+            assert fixture.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        first = workers.submit(exchange, calls[0][0], **calls[0][1])
+        deadline = time.monotonic() + 2
+        while sql(waiters) != "1":
+            assert not first.done() and time.monotonic() < deadline, "First request did not wait on the resource lock."
+            time.sleep(0.05)
+        second = workers.submit(exchange, calls[1][0], **calls[1][1])
+        results = first.result(), second.result()
+
+    assert fixture.returncode == 0
+    return results
+
+
+def verify_retirement(member, admin):
+    results = race_request_and_retirement(18, member, admin, retirement_first=False)
+    assert [result[0] for result in results] == [201, 409]
+    assert "pending" in results[1][1]["title"]
+    assert sql("SELECT IsRetired FROM Resources WHERE Id = 18;") == "0"
+    assert sql("SELECT Status FROM Bookings WHERE ResourceId = 18;") == "Pending"
+
+    results = race_request_and_retirement(19, member, admin, retirement_first=True)
+    assert [result[0] for result in results] == [204, 409]
+    assert "retired" in results[1][1]["title"]
+    assert sql("SELECT IsRetired FROM Resources WHERE Id = 19;") == "1"
+    assert sql("SELECT COUNT(*) FROM Bookings WHERE ResourceId = 19;") == "0"
+
+    booking = create(member, booking_payload(20), 201)
+    request(f"/api/admin/bookings/{booking['id']}/approve", 200, token=admin, method="POST")
+    route = "/api/admin/resources/20"
+    assert "approved" in request(route, 409, token=admin, method="DELETE")["title"]
+    sql(f"UPDATE Bookings SET StartUtc = DATEADD(minute, -10, SYSDATETIMEOFFSET()) WHERE Id = {booking['id']};")
+    assert "approved" in request(route, 409, token=admin, method="DELETE")["title"]
+    sql(f"""UPDATE Bookings SET StartUtc = DATEADD(hour, -2, SYSDATETIMEOFFSET()),
+        EndUtc = DATEADD(hour, -1, SYSDATETIMEOFFSET()) WHERE Id = {booking['id']};""")
+    request(route, 204, token=admin, method="DELETE")
+    request(route, 204, token=admin, method="DELETE")
+    request("/api/resources/20", 404, token=member)
+    assert 20 not in {resource["id"] for resource in request("/api/resources", 200, token=member)}
+    past = next(row for row in request("/api/bookings/mine", 200, token=member) if row["id"] == booking["id"])
+    assert (past["resourceId"], past["resourceName"], past["status"]) == (20, booking["resourceName"], "Approved")
+    print("SQL Server verified both retirement race orders, booking blockers, and retained history.")
 
 
 def verify_review_deadlock(member, admin):
@@ -255,7 +337,7 @@ def verify_runtime_permissions(member, admin):
         GRANT SELECT ON OBJECT::dbo.[__EFMigrationsHistory] TO [booking_runtime_fixture];
         GRANT SELECT ON OBJECT::dbo.ResourceCategories TO [booking_runtime_fixture];
         GRANT SELECT, INSERT ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
-        GRANT UPDATE (Name, CategoryId, Description) ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
+        GRANT UPDATE (Name, CategoryId, Description, IsRetired) ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
         GRANT SELECT, INSERT ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
         GRANT UPDATE (Status) ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
     """)
@@ -422,6 +504,7 @@ def main():
     verify_lock_timeout(token)
     verify_review(token, other_token, admin_token)
     verify_review_deadlock(token, admin_token)
+    verify_retirement(token, admin_token)
     verify_runtime_permissions(token, admin_token)
     verify_concurrent_identity_startup()
     print("Booking checks passed against SQL Server.")

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CampusResourceBooking.Mvc.Models;
 
+public sealed record ResourceRetirementFailure(int Id, string Message);
+
 public sealed record ResourceCategory(int Id, string Name);
 
 public sealed record ResourceSummary(int Id, string Name, ResourceCategory Category);
