@@ -18,13 +18,13 @@ public sealed class IdentityInitializationService(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<IdentityInitializer>().InitializeAsync();
+                await scope.ServiceProvider.GetRequiredService<IdentityInitializer>().InitializeAsync(stoppingToken);
                 initialized = true;
                 return;
             }
-            catch (Exception error) when (SqlServerErrors.ContainsSqlException(error))
+            catch (Exception error) when (error is TimeoutException || SqlServerErrors.ContainsSqlException(error))
             {
-                logger.LogWarning(error, "Identity initialization could not access SQL Server. Retrying in 5 seconds.");
+                logger.LogWarning(error, "Identity initialization is waiting for SQL Server or another initializer. Retrying in 5 seconds.");
             }
             catch (InvalidOperationException error)
             {

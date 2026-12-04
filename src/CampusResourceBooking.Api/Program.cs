@@ -1,3 +1,5 @@
+using Azure.Monitor.OpenTelemetry.AspNetCore;
+using OpenTelemetry.Resources;
 using System.Security.Claims;
 using System.Text;
 using CampusResourceBooking.Api.Data;
@@ -13,6 +15,19 @@ using Microsoft.IdentityModel.Tokens;
 
 var databaseCommand = args is ["--migrate"] or ["--initialize"] ? args[0] : null;
 var builder = WebApplication.CreateBuilder(databaseCommand is null ? args : []);
+
+if (databaseCommand is null &&
+    builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"] is { Length: > 0 } insights)
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(resource => resource.AddService("campus-booking-api"))
+        .UseAzureMonitor(options =>
+        {
+            options.ConnectionString = insights;
+            options.EnableLiveMetrics = false;
+        });
+}
+
 var connectionString = builder.Configuration.GetConnectionString("BookingDatabase");
 var localPassword = builder.Configuration["BookingDatabase:LocalPassword"];
 var connectTimeoutSeconds = builder.Configuration.GetValue<int?>("BookingDatabase:ConnectTimeoutSeconds");
