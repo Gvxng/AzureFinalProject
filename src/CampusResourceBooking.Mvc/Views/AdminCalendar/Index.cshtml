@@ -43,7 +43,7 @@ else
     <p role="status">@Model.BookingCount booking(s) in this week.</p>
     @foreach (var day in Model.Days.Where(day => day.Bookings.Count > 0))
     {
-        <table>
+        <table class="calendar-day">
             <caption>@day.Date.ToString("dddd yyyy-MM-dd", culture)</caption>
             <thead>
                 <tr>

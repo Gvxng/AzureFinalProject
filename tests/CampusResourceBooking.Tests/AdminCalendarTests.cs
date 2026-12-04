@@ -140,7 +140,10 @@ public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<C
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        Assert.Equal(expectedField, Assert.Single(problem!.Errors).Key);
+        Assert.NotNull(problem);
+        Assert.Equal(400, problem.Status);
+        Assert.False(string.IsNullOrWhiteSpace(problem.Title));
+        Assert.Equal(expectedField, Assert.Single(problem.Errors).Key);
     }
 
     [Fact]

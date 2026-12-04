@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 API_URL = "http://127.0.0.1:" + os.environ.get("API_HOST_PORT", "5081")
-BOOKING_DATE = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+BOOKING_DATE = os.environ.get("BOOKING_FIXTURE_DATE") or (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
 
 
 def exchange(path, *, token=None, body=None, method=None, base_url=API_URL):

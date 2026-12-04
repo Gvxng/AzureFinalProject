@@ -88,7 +88,8 @@ jobs:
           verify_sign_in Member "$BOOKING_MEMBER_1_EMAIL" "$BOOKING_MEMBER_1_PASSWORD"
           verify_sign_in Admin "$BOOKING_ADMIN_1_EMAIL" "$BOOKING_ADMIN_1_PASSWORD"
 
-          python3 .github/scripts/verify-compose-api.py
+          booking_date=$(date -u --date='+2 days' +%F)
+          BOOKING_FIXTURE_DATE="$booking_date" python3 .github/scripts/verify-compose-api.py
 
           # Use the signed-in browser session to submit the protected MVC form and check its history.
           cookies="$RUNNER_TEMP/booking-Member.cookies"
@@ -96,7 +97,6 @@ jobs:
           form_html=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" "$form_url")
           form_token=$(sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$form_html" | head -n 1)
           test -n "$form_token"
-          booking_date=$(date -u --date='+2 days' +%F)
           submit_form() {
             "${mvc_curl[@]}" --cookie "$cookies" --data-urlencode "Date=$booking_date" \
               --data-urlencode 'StartTime=09:00' --data-urlencode 'EndTime=09:30' \
