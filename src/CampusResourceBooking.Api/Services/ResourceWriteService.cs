@@ -6,18 +6,8 @@ namespace CampusResourceBooking.Api.Services;
 
 public sealed class ResourceWriteService(BookingDbContext database)
 {
-    public async Task<ResourceWriteResult> CreateAsync(ResourceWriteRequest request, CancellationToken cancellationToken)
-    {
-        var category = await FindCategoryAsync(request.CategoryId, cancellationToken);
-        if (category is null)
-        {
-            return new(ResourceWriteStatus.InvalidCategory);
-        }
-
-        var resource = new Resource { Name = request.Name!.Trim() };
-        database.Resources.Add(resource);
-        return await SaveAsync(resource, category, request.Description!, cancellationToken);
-    }
+    public Task<ResourceWriteResult> CreateAsync(ResourceWriteRequest request, CancellationToken cancellationToken) =>
+        SaveAsync(null, request, cancellationToken);
 
     public async Task<ResourceWriteResult> UpdateAsync(
         int id, ResourceWriteRequest request, CancellationToken cancellationToken)
@@ -33,24 +23,39 @@ public sealed class ResourceWriteService(BookingDbContext database)
             return new(ResourceWriteStatus.Retired);
         }
 
-        var category = await FindCategoryAsync(request.CategoryId, cancellationToken);
+        return await SaveAsync(resource, request, cancellationToken);
+    }
+
+    private async Task<ResourceWriteResult> SaveAsync(
+        Resource? resource, ResourceWriteRequest request, CancellationToken cancellationToken)
+    {
+        var category = await database.ResourceCategories.AsNoTracking()
+            .FirstOrDefaultAsync(candidate => candidate.Id == request.CategoryId, cancellationToken);
         if (category is null)
         {
             return new(ResourceWriteStatus.InvalidCategory);
         }
 
-        resource.Name = request.Name!.Trim();
-        return await SaveAsync(resource, category, request.Description!, cancellationToken);
-    }
+        var name = request.Name!.Trim();
+        var description = request.Description!.Trim();
+        if (resource is null)
+        {
+            resource = new Resource { Name = name, CategoryId = category.Id, Description = description };
+            database.Resources.Add(resource);
+        }
+        else
+        {
+            resource.Name = name;
+            resource.CategoryId = category.Id;
+            resource.Description = description;
 
-    private Task<ResourceCategory?> FindCategoryAsync(int id, CancellationToken cancellationToken) =>
-        database.ResourceCategories.AsNoTracking().FirstOrDefaultAsync(category => category.Id == id, cancellationToken);
+            // A PUT replaces all editable fields together, even when some match the row we read.
+            var entry = database.Entry(resource);
+            entry.Property(item => item.Name).IsModified = true;
+            entry.Property(item => item.CategoryId).IsModified = true;
+            entry.Property(item => item.Description).IsModified = true;
+        }
 
-    private async Task<ResourceWriteResult> SaveAsync(
-        Resource resource, ResourceCategory category, string description, CancellationToken cancellationToken)
-    {
-        resource.CategoryId = category.Id;
-        resource.Description = description.Trim();
         await database.SaveChangesAsync(cancellationToken);
         return new(ResourceWriteStatus.Saved,
             new ResourceDetail(resource.Id, resource.Name, new CategoryResponse(category.Id, category.Name), resource.Description));

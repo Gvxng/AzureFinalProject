@@ -169,7 +169,25 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
         Assert.Contains($"action=\"{path}\"", html);
     }
 
-    private sealed class CatalogOutageHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    [Fact]
+    public async Task EditDetailsOutageShowsARetryLinkForTheSameResource()
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddHttpClient("BookingApi")
+                .ConfigurePrimaryHttpMessageHandler(() => new CatalogOutageHandler(api.Server.CreateHandler(), detailsUnavailable: true))));
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+
+        using var response = await browser.GetAsync("/AdminResources/Edit/1");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Resource temporarily unavailable", html);
+        Assert.Contains("href=\"/AdminResources/Edit/1\">Try again</a>", html);
+        Assert.DoesNotContain("Save changes", html);
+    }
+
+    private sealed class CatalogOutageHandler(HttpMessageHandler inner, bool detailsUnavailable = false) : DelegatingHandler(inner)
     {
         private bool writeFailed;
 
@@ -183,7 +201,8 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             }
 
-            if (writeFailed && path == "/api/categories")
+            if ((writeFailed && path == "/api/categories") ||
+                (detailsUnavailable && request.Method == HttpMethod.Get && path == "/api/resources/1"))
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             }

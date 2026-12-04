@@ -43,6 +43,12 @@ public sealed class AdminResourcesController(BookingApiClient bookingApi) : Cont
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
         if (resource is null)
         {
+            if ((int)status >= 500)
+            {
+                Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return View("EditUnavailable", id);
+            }
+
             return await this.HandleApiFailureAsync(status);
         }
 
