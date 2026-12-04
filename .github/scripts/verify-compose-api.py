@@ -49,12 +49,12 @@ def sign_in(account, base_url=API_URL):
     })
 
 
-def sql_command(query, database="CampusResourceBooking"):
+def sql_command(query, database="CampusResourceBooking", workstation="booking-compose-smoke"):
     return [
         "docker", "compose", "exec", "-T", "sql", "sh", "-c",
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd '
-        '-S localhost -U sa -C -b -h -1 -W -d "$2" -Q "SET NOCOUNT ON; $1"',
-        "sh", query, database,
+        '-S localhost -U sa -C -b -h -1 -W -H "$3" -d "$2" -Q "SET NOCOUNT ON; $1"',
+        "sh", query, database, workstation,
     ]
 
 
@@ -148,7 +148,7 @@ def verify_lock_timeout(token, admin):
 
 def race_request_and_retirement(resource_id, member, admin, retirement_first):
     key = f"CampusResourceBooking:Resource:{resource_id}"
-    fixture_tag = secrets.token_hex(16)
+    workstation = f"booking-retirement-{secrets.token_hex(8)}"
     waiters = f"""SELECT COUNT(*)
         FROM sys.dm_tran_locks AS waiter
         WHERE waiter.resource_database_id = DB_ID()
@@ -157,7 +157,7 @@ def race_request_and_retirement(resource_id, member, admin, retirement_first):
                 SELECT 1
                 FROM sys.dm_tran_locks AS holder
                 JOIN sys.dm_exec_sessions AS fixture ON fixture.session_id = holder.request_session_id
-                WHERE fixture.context_info = 0x{fixture_tag}
+                WHERE fixture.host_name = N'{workstation}'
                     AND holder.resource_database_id = waiter.resource_database_id
                     AND holder.resource_type = waiter.resource_type
                     AND holder.resource_description = waiter.resource_description
@@ -172,7 +172,6 @@ def race_request_and_retirement(resource_id, member, admin, retirement_first):
 
     # Queue both HTTP calls on the same held SQL lock and control which enters the queue first.
     with subprocess.Popen(sql_command(f"""
-        SET CONTEXT_INFO 0x{fixture_tag};
         BEGIN TRANSACTION;
         DECLARE @result int;
         EXEC @result = sys.sp_getapplock @Resource = N'{key}', @LockMode = 'Exclusive',
@@ -192,7 +191,7 @@ def race_request_and_retirement(resource_id, member, admin, retirement_first):
             WAITFOR DELAY '00:00:00.050';
         END;
         COMMIT TRANSACTION;
-    """)) as fixture, concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+    """, workstation=workstation)) as fixture, concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
         deadline = time.monotonic() + 8
         while sql(f"SELECT APPLOCK_TEST('public', N'{key}', 'Exclusive', 'Session');") != "0":
             assert fixture.poll() is None and time.monotonic() < deadline
