@@ -27,6 +27,8 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
         var resources = modelBuilder.Entity<Resource>();
         resources.Property(resource => resource.Name).HasMaxLength(100);
         resources.Property(resource => resource.Description).HasMaxLength(500);
+        // Require the retirement state read by EF Core to still match when a resource is updated.
+        resources.Property(resource => resource.IsRetired).IsConcurrencyToken();
         resources.HasOne(resource => resource.Category).WithMany()
             .HasForeignKey(resource => resource.CategoryId)
             .OnDelete(DeleteBehavior.Restrict);

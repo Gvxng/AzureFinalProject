@@ -1,0 +1,9 @@
+@model CampusResourceBooking.Mvc.Models.ResourceRetirementFailure
+
+<h1>Resource retirement</h1>
+<p role="alert">@Model.Message</p>
+@if (Model.Id is int id)
+{
+    <p><a asp-controller="Resources" asp-action="Details" asp-route-id="@id">Check resource details</a></p>
+}
+<p><a asp-controller="Resources" asp-action="Index">Back to the catalog</a></p>

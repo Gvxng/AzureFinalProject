@@ -1,13 +1,61 @@
+using System.Data;
 using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace CampusResourceBooking.Api.Services;
 
-public sealed class ResourceWriteService(BookingDbContext database)
+public sealed class ResourceWriteService(BookingDbContext database, TimeProvider clock)
 {
     public Task<ResourceWriteResult> CreateAsync(ResourceWriteRequest request, CancellationToken cancellationToken) =>
         SaveAsync(null, request, cancellationToken);
+
+    public async Task<ResourceWriteStatus> RetireAsync(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted, cancellationToken);
+            if (!await ResourceWriteLock.TryAcquireAsync(transaction, id, cancellationToken))
+            {
+                return ResourceWriteStatus.Retry;
+            }
+
+            var resource = await database.Resources.SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+            if (resource is null)
+            {
+                return ResourceWriteStatus.NotFound;
+            }
+
+            if (resource.IsRetired)
+            {
+                return ResourceWriteStatus.RetirementCompleted;
+            }
+
+            var now = clock.GetUtcNow();
+            var bookings = database.Bookings.Where(booking => booking.ResourceId == id);
+            if (await bookings.AnyAsync(booking => booking.Status == BookingStatus.Approved && booking.EndUtc > now,
+                cancellationToken))
+            {
+                return ResourceWriteStatus.RetirementBlockedByApprovedBooking;
+            }
+
+            if (await bookings.AnyAsync(booking => booking.Status == BookingStatus.Pending && booking.StartUtc > now,
+                cancellationToken))
+            {
+                return ResourceWriteStatus.RetirementBlockedByFuturePendingBooking;
+            }
+
+            resource.IsRetired = true;
+            await database.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return ResourceWriteStatus.RetirementCompleted;
+        }
+        catch (Exception error) when (SqlServerErrors.IsLockFailure(error))
+        {
+            return ResourceWriteStatus.Retry;
+        }
+    }
 
     public async Task<ResourceWriteResult> UpdateAsync(
         int id, ResourceWriteRequest request, CancellationToken cancellationToken)
@@ -20,10 +68,18 @@ public sealed class ResourceWriteService(BookingDbContext database)
 
         if (resource.IsRetired)
         {
-            return new(ResourceWriteStatus.Retired);
+            return new(ResourceWriteStatus.EditBlockedByRetirement);
         }
 
-        return await SaveAsync(resource, request, cancellationToken);
+        try
+        {
+            return await SaveAsync(resource, request, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            var current = await database.Entry(resource).GetDatabaseValuesAsync(cancellationToken);
+            return new(current is null ? ResourceWriteStatus.NotFound : ResourceWriteStatus.EditBlockedByRetirement);
+        }
     }
 
     private async Task<ResourceWriteResult> SaveAsync(
@@ -67,7 +123,11 @@ public enum ResourceWriteStatus
     Saved,
     InvalidCategory,
     NotFound,
-    Retired
+    EditBlockedByRetirement,
+    RetirementCompleted,
+    RetirementBlockedByApprovedBooking,
+    RetirementBlockedByFuturePendingBooking,
+    Retry
 }
 
 public sealed record ResourceWriteResult(ResourceWriteStatus Status, ResourceDetail? Resource = null);
