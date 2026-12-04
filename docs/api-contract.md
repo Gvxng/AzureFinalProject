@@ -31,7 +31,7 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 | `GET /api/admin/bookings/{id}` | Admin | Returns `200` with the booking, its effective status, and `ownerId`. Use this to check the outcome after an interrupted decision. |
 | `POST /api/admin/bookings/{id}/approve` | Admin | Takes no request body. Returns `200` with the Approved booking response. An overlap with an Approved booking returns `409` and preserves Pending. |
 | `POST /api/admin/bookings/{id}/reject` | Admin | Takes no request body. Returns `200` with the Rejected booking response. |
-| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. Bookings are ordered by start and then ID, and each status is the effective status. Returns `400` with a `from` or `to` validation error when a date is missing or not `YYYY-MM-DD`, when `to` is not after `from`, or when the range exceeds 31 days. A Member receives `403`. |
+| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. Bookings are ordered by start and then ID, and each status is the effective status. Returns `400` with a `from` or `to` validation error for a missing or invalid date, when `to` is not after `from`, or when the range exceeds 31 days. A Member receives `403`. |
 
 ## Shared payloads
 
@@ -103,7 +103,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 [{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
 ```
 
-`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings.
+`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings. Each range boundary uses the first valid instant of its Toronto date. Use `to=10000-01-01` as the exclusive boundary to include the last supported date, `9999-12-31`. The 31-day limit still applies.
 
 `GET /api/resources/10/availability?date=2026-12-07`
 

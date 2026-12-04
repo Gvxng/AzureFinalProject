@@ -9,11 +9,11 @@ public sealed class BookingCalendarService(BookingDbContext database, TimeProvid
 {
     private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
 
-    // from is inclusive and to is exclusive, both at midnight Toronto time.
-    public async Task<List<BookingResponse>> GetAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    // from is inclusive and to is exclusive. A null end includes the last supported date.
+    public async Task<List<BookingResponse>> GetAsync(DateOnly from, DateOnly? to, CancellationToken cancellationToken)
     {
-        DateTimeOffset fromUtc = TimeZoneInfo.ConvertTimeToUtc(from.ToDateTime(TimeOnly.MinValue), Toronto);
-        DateTimeOffset toUtc = TimeZoneInfo.ConvertTimeToUtc(to.ToDateTime(TimeOnly.MinValue), Toronto);
+        var fromUtc = StartOfTorontoDayUtc(from);
+        var toUtc = to is { } end ? StartOfTorontoDayUtc(end) : DateTimeOffset.MaxValue;
         var now = clock.GetUtcNow();
 
         // Start-inclusive, end-exclusive intervals: a booking ending exactly at "from" is not in the range.
@@ -25,5 +25,22 @@ public sealed class BookingCalendarService(BookingDbContext database, TimeProvid
                 booking.StartUtc.UtcDateTime, booking.EndUtc.UtcDateTime,
                 Booking.EffectiveStatusAt(booking.Status, booking.StartUtc, now)))
             .ToListAsync(cancellationToken);
+    }
+
+    private static DateTimeOffset StartOfTorontoDayUtc(DateOnly date)
+    {
+        var local = date.ToDateTime(TimeOnly.MinValue);
+        // Some historical Toronto clock changes skipped midnight.
+        while (Toronto.IsInvalidTime(local))
+        {
+            local = local.AddMinutes(1);
+        }
+
+        if (Toronto.IsAmbiguousTime(local))
+        {
+            return new DateTimeOffset(local, Toronto.GetAmbiguousTimeOffsets(local).Max()).ToUniversalTime();
+        }
+
+        return TimeZoneInfo.ConvertTimeToUtc(local, Toronto);
     }
 }

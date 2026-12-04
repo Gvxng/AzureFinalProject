@@ -11,9 +11,13 @@ namespace CampusResourceBooking.Tests;
 
 internal static class AuthenticatedMvc
 {
-    public static WebApplicationFactory<HomeController> CreateFactory(AuthApiFactory api) =>
+    public static WebApplicationFactory<HomeController> CreateFactory(
+        AuthApiFactory api, Action<IServiceCollection>? configureServices = null) =>
         new WebApplicationFactory<HomeController>().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddHttpClient("BookingApi").ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler())));
+        {
+            services.AddHttpClient("BookingApi").ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler());
+            configureServices?.Invoke(services);
+        }));
 
     public static HttpClient CreateBrowser(WebApplicationFactory<HomeController> mvc) =>
         mvc.CreateClient(new WebApplicationFactoryClientOptions

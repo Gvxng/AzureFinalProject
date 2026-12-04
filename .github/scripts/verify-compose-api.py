@@ -312,6 +312,8 @@ def verify_calendar(member, admin):
     assert "Study Room 1" in {booking["resourceName"] for booking in week}, "Retired resource history is missing."
     assert all(booking["startUtc"].endswith("Z") for booking in week)
     assert request("/api/admin/calendar?from=2001-01-01&to=2001-01-08", 200, token=admin) == []
+    assert request("/api/admin/calendar?from=1919-03-31&to=1919-04-07", 200, token=admin) == []
+    assert request("/api/admin/calendar?from=9999-12-27&to=10000-01-01", 200, token=admin) == []
     assert "to" in request(f"/api/admin/calendar?from={next_monday}&to={monday}", 400, token=admin)["errors"]
     print(f"Admin calendar returned {len(week)} bookings for the Toronto week of {monday}.")
 

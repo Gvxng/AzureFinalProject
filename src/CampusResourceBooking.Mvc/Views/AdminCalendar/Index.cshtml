@@ -3,11 +3,10 @@
 
 @{
     var culture = CultureInfo.InvariantCulture;
-    var weekEnd = Model.WeekStart.AddDays(6);
 }
 
 <h1>Weekly calendar</h1>
-<p>Week of @Model.WeekStart.ToString("yyyy-MM-dd", culture) to @weekEnd.ToString("yyyy-MM-dd", culture), Toronto time.</p>
+<p>Week of @Model.WeekStart.ToString("yyyy-MM-dd", culture) to @Model.WeekEnd.ToString("yyyy-MM-dd", culture), Toronto time.</p>
 
 <form asp-action="Index" method="get" class="filters">
     <p>
@@ -19,9 +18,15 @@
 </form>
 
 <nav aria-label="Week navigation" class="week-navigation">
-    <a asp-action="Index" asp-route-week="@Model.WeekStart.AddDays(-7).ToString("yyyy-MM-dd", culture)">Previous week</a>
+    @if (Model.PreviousWeek is { } previousWeek)
+    {
+        <a asp-action="Index" asp-route-week="@previousWeek.ToString("yyyy-MM-dd", culture)">Previous week</a>
+    }
     <a asp-action="Index">This week</a>
-    <a asp-action="Index" asp-route-week="@Model.WeekStart.AddDays(7).ToString("yyyy-MM-dd", culture)">Next week</a>
+    @if (Model.NextWeek is { } nextWeek)
+    {
+        <a asp-action="Index" asp-route-week="@nextWeek.ToString("yyyy-MM-dd", culture)">Next week</a>
+    }
 </nav>
 
 <p class="legend">

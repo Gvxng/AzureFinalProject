@@ -12,6 +12,7 @@ namespace CampusResourceBooking.Api.Controllers;
 public sealed class AdminCalendarController(BookingCalendarService calendar) : ControllerBase
 {
     private const int MaximumDays = 31;
+    private const string AfterLastDate = "10000-01-01";
 
     // GET /api/admin/calendar?from=2026-12-07&to=2026-12-14
     [HttpGet]
@@ -19,14 +20,16 @@ public sealed class AdminCalendarController(BookingCalendarService calendar) : C
         [FromQuery] string? from, [FromQuery] string? to, CancellationToken cancellationToken)
     {
         var fromDate = ParseDate(from, "from");
-        var toDate = ParseDate(to, "to");
-        if (fromDate is DateOnly start && toDate is DateOnly end)
+        var toDate = to == AfterLastDate ? null : ParseDate(to, "to");
+        if (fromDate is DateOnly start && ModelState.IsValid)
         {
-            if (end <= start)
+            var endDay = toDate?.DayNumber ?? DateOnly.MaxValue.DayNumber + 1;
+            var rangeDays = endDay - start.DayNumber;
+            if (rangeDays <= 0)
             {
                 ModelState.AddModelError("to", "Choose a to date after the from date.");
             }
-            else if (end.DayNumber - start.DayNumber > MaximumDays)
+            else if (rangeDays > MaximumDays)
             {
                 ModelState.AddModelError("to", $"Choose a range of at most {MaximumDays} days.");
             }
@@ -37,7 +40,7 @@ public sealed class AdminCalendarController(BookingCalendarService calendar) : C
             return ValidationProblem(ModelState);
         }
 
-        return await calendar.GetAsync(fromDate!.Value, toDate!.Value, cancellationToken);
+        return await calendar.GetAsync(fromDate!.Value, toDate, cancellationToken);
     }
 
     // Dates use the contract's YYYY-MM-DD format and are Toronto calendar days.

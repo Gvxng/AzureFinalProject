@@ -3,15 +3,20 @@ using System.Net;
 using System.Net.Http.Json;
 using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
+using CampusResourceBooking.Api.Services;
+using CampusResourceBooking.Mvc.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using MvcCalendarController = CampusResourceBooking.Mvc.Controllers.AdminCalendarController;
 
 namespace CampusResourceBooking.Tests;
 
-public sealed class AdminCalendarTests(AuthApiFactory api) : IClassFixture<AuthApiFactory>, IAsyncLifetime
+public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<CalendarApiFactory>, IAsyncLifetime
 {
     private const int MemberIndex = 0;
     private const int AdminIndex = 2;
@@ -28,7 +33,9 @@ public sealed class AdminCalendarTests(AuthApiFactory api) : IClassFixture<AuthA
         (9005, 3, "2030-03-10T13:00:00Z", "2030-03-10T13:30:00Z", BookingStatus.Approved),   // Sun 09:00 EDT
         (9006, 4, "2030-03-04T00:30:00Z", "2030-03-04T01:00:00Z", BookingStatus.Approved),   // Sun 03-03 19:30 EST: previous week
         (9007, 5, "2030-03-11T12:00:00Z", "2030-03-11T12:30:00Z", BookingStatus.Approved),   // Mon 03-11 08:00 EDT: next week
-        (9008, 6, "2020-06-02T13:00:00Z", "2020-06-02T13:30:00Z", BookingStatus.Pending)     // Past Pending: Expired
+        (9008, 6, "2020-06-02T13:00:00Z", "2020-06-02T13:30:00Z", BookingStatus.Pending),    // Past Pending: Expired
+        (9009, 1, "2101-01-03T13:00:00Z", "2101-01-03T13:30:00Z", BookingStatus.Approved),
+        (9010, 2, "9999-12-31T13:00:00Z", "9999-12-31T13:30:00Z", BookingStatus.Approved)
     ];
 
     async Task IAsyncLifetime.InitializeAsync()
@@ -83,12 +90,15 @@ public sealed class AdminCalendarTests(AuthApiFactory api) : IClassFixture<AuthA
         Assert.Equal("Expired", Assert.Single(week!).Status);
     }
 
-    [Fact]
-    public async Task EmptyWeekReturnsAnEmptyArray()
+    [Theory]
+    [InlineData("2031-01-06", "2031-01-13")]
+    [InlineData("1919-03-31", "1919-04-07")]
+    [InlineData("1919-03-24", "1919-03-31")]
+    public async Task EmptyWeekReturnsAnEmptyArray(string from, string to)
     {
         using var admin = await api.CreateSignedInClientAsync(AdminIndex);
 
-        using var response = await admin.GetAsync("/api/admin/calendar?from=2031-01-06&to=2031-01-13");
+        using var response = await admin.GetAsync($"/api/admin/calendar?from={from}&to={to}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("[]", await response.Content.ReadAsStringAsync());
@@ -119,6 +129,8 @@ public sealed class AdminCalendarTests(AuthApiFactory api) : IClassFixture<AuthA
     [InlineData("?from=2030-03-11&to=2030-03-04", "to")]
     [InlineData("?from=2030-03-04&to=2030-03-04", "to")]
     [InlineData("?from=2030-03-01&to=2030-04-02", "to")]
+    [InlineData("?from=10000-01-01&to=9999-12-31", "from")]
+    [InlineData("?from=9999-11-30&to=10000-01-01", "to")]
     public async Task InvalidRangeReturnsValidationProblem(string query, string expectedField)
     {
         using var admin = await api.CreateSignedInClientAsync(AdminIndex);
@@ -169,25 +181,65 @@ public sealed class AdminCalendarTests(AuthApiFactory api) : IClassFixture<AuthA
         Assert.Contains("No bookings in this week.", html);
     }
 
+    [Theory]
+    [InlineData("not-a-date")]
+    [InlineData("2030-02-30")]
+    public async Task CalendarPageDefaultsToTheCurrentTorontoWeekAndValidatesTheDate(string invalidDate)
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api, services =>
+        {
+            services.AddControllersWithViews().AddControllersAsServices();
+            services.AddTransient(provider => new MvcCalendarController(
+                provider.GetRequiredService<BookingApiClient>(), CalendarApiFactory.Clock));
+        });
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+
+        var current = await browser.GetStringAsync("/AdminCalendar");
+        using var invalid = await browser.GetAsync($"/AdminCalendar?week={invalidDate}");
+        var invalidHtml = await invalid.Content.ReadAsStringAsync();
+
+        // The fixed instant is Monday UTC and still Sunday in Toronto.
+        const string week = "Week of 2030-02-25 to 2030-03-03, Toronto time.";
+        Assert.Contains(week, current);
+        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
+        Assert.Contains("Enter a valid date as YYYY-MM-DD.", invalidHtml);
+        Assert.Contains($"value=\"{invalidDate}\"", invalidHtml);
+        Assert.Contains(week, invalidHtml);
+    }
+
     [Fact]
-    public async Task CalendarPageDefaultsToTheCurrentTorontoWeekAndValidatesTheDate()
+    public async Task CalendarNavigationReachesABookingAfter2100()
     {
         using var mvc = AuthenticatedMvc.CreateFactory(api);
         using var browser = AuthenticatedMvc.CreateBrowser(mvc);
         await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
-        var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, toronto).DateTime);
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-        var current = await browser.GetStringAsync("/AdminCalendar");
-        using var invalid = await browser.GetAsync("/AdminCalendar?week=not-a-date");
-        var invalidHtml = await invalid.Content.ReadAsStringAsync();
+        var previous = await browser.GetStringAsync("/AdminCalendar?week=2100-12-31");
+        Assert.Contains("href=\"/AdminCalendar?week=2101-01-03\">Next week</a>", previous);
 
-        Assert.Contains($"Week of {monday} to", current);
-        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
-        Assert.Contains("Enter a valid date between 2000-01-01 and 2100-12-31.", invalidHtml);
-        Assert.Contains("value=\"not-a-date\"", invalidHtml);
-        Assert.Contains($"Week of {monday} to", invalidHtml);
+        var selected = await browser.GetStringAsync("/AdminCalendar?week=2101-01-03");
+        Assert.Contains("Week of 2101-01-03 to 2101-01-09, Toronto time.", selected);
+        AssertRow(selected, 9009, "booking-reserved", "08:00–08:30", "Classroom A-101", "Approved \\(Reserved\\)");
+    }
+
+    [Fact]
+    public async Task CalendarShowsBoundaryWeeksAndHidesUnavailableNavigation()
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+
+        var first = await browser.GetStringAsync("/AdminCalendar?week=0001-01-01");
+        Assert.Contains("Week of 0001-01-01 to 0001-01-07, Toronto time.", first);
+        Assert.DoesNotContain("Previous week", first);
+        Assert.Contains("href=\"/AdminCalendar?week=0001-01-08\">Next week</a>", first);
+
+        var last = await browser.GetStringAsync("/AdminCalendar?week=9999-12-31");
+        Assert.Contains("Week of 9999-12-27 to 9999-12-31, Toronto time.", last);
+        Assert.Contains("href=\"/AdminCalendar?week=9999-12-20\">Previous week</a>", last);
+        Assert.DoesNotContain("Next week", last);
+        AssertRow(last, 9010, "booking-reserved", "08:00–08:30", "Classroom A-102", "Approved \\(Reserved\\)");
     }
 
     [Fact]
@@ -206,4 +258,21 @@ public sealed class AdminCalendarTests(AuthApiFactory api) : IClassFixture<AuthA
 
     private static void AssertRow(string html, int id, string cssClass, string time, string resource, string status) =>
         Assert.Matches($"<tr id=\"booking-{id}\" class=\"{cssClass}\">\\s*<td>{time}</td>\\s*<td>{resource}</td>\\s*<td>{status}</td>", html);
+}
+
+public sealed class CalendarApiFactory : AuthApiFactory
+{
+    internal static TimeProvider Clock { get; } = new CalendarClock();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services => services.AddScoped(provider =>
+            new BookingCalendarService(provider.GetRequiredService<BookingDbContext>(), Clock)));
+    }
+
+    private sealed class CalendarClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2030, 3, 4, 4, 59, 59, TimeSpan.Zero);
+    }
 }
