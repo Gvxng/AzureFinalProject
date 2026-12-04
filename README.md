@@ -10,6 +10,8 @@ The current build runs MVC, WebAPI, and SQL Server together. Its home page check
 
 The catalog migration seeds eight classrooms, four study rooms, two labs, four projectors, and two audiovisual kits. Running `--initialize` again applies only pending migrations, so it keeps existing resources, their edits, and their retirement status.
 
+Admins open **Weekly calendar** to view the bookings of a Monday-to-Sunday week in Toronto time. Each booking shows its resource name, times, and status. Approved bookings are highlighted as **Reserved**, and bookings for retired resources remain visible.
+
 ## Solution layout
 
 - `src/CampusResourceBooking.Mvc` renders Razor views and calls the API through a typed HTTP client.

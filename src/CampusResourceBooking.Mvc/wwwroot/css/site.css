@@ -42,3 +42,25 @@ td {
     border-bottom: 1px solid #d5dde2;
     text-align: left;
 }
+
+/* Admin weekly calendar */
+.calendar-day caption {
+    padding: 1rem 0 0.25rem;
+    font-weight: 600;
+    text-align: left;
+}
+
+.week-navigation {
+    display: flex;
+    gap: 1rem;
+    margin: 1rem 0;
+}
+
+.booking-reserved {
+    background: #dcfae6;
+    font-weight: 600;
+}
+
+.booking-other {
+    color: #475467;
+}

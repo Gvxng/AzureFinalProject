@@ -1,0 +1,67 @@
+@using System.Globalization
+@model CampusResourceBooking.Mvc.Models.AdminCalendarViewModel
+
+@{
+    var culture = CultureInfo.InvariantCulture;
+}
+
+<h1>Weekly calendar</h1>
+<p>Week of @Model.WeekStart.ToString("yyyy-MM-dd", culture) to @Model.WeekEnd.ToString("yyyy-MM-dd", culture), Toronto time.</p>
+
+<form asp-action="Index" method="get" class="filters">
+    <p>
+        <label asp-for="Week"></label>
+        <input asp-for="Week" type="date" />
+        <span asp-validation-for="Week" class="field-error"></span>
+    </p>
+    <button type="submit">Show week</button>
+</form>
+
+<nav aria-label="Week navigation" class="week-navigation">
+    @if (Model.PreviousWeek is { } previousWeek)
+    {
+        <a asp-action="Index" asp-route-week="@previousWeek.ToString("yyyy-MM-dd", culture)">Previous week</a>
+    }
+    <a asp-action="Index">This week</a>
+    @if (Model.NextWeek is { } nextWeek)
+    {
+        <a asp-action="Index" asp-route-week="@nextWeek.ToString("yyyy-MM-dd", culture)">Next week</a>
+    }
+</nav>
+
+<p class="legend">
+    <span class="booking-reserved">Reserved</span> = Approved booking that reserves the time.
+    Other statuses (Pending, Rejected, Cancelled, Expired) do not reserve time.
+</p>
+
+@if (Model.BookingCount == 0)
+{
+    <p role="status">No bookings in this week.</p>
+}
+else
+{
+    <p role="status">@Model.BookingCount booking(s) in this week.</p>
+    @foreach (var day in Model.Days.Where(day => day.Bookings.Count > 0))
+    {
+        <table class="calendar-day">
+            <caption>@day.Date.ToString("dddd yyyy-MM-dd", culture)</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Resource</th>
+                    <th scope="col">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var booking in day.Bookings)
+                {
+                    <tr id="booking-@booking.Id" class="@(booking.IsReserved ? "booking-reserved" : "booking-other")">
+                        <td>@booking.Start.ToString("HH:mm", culture)–@booking.End.ToString("HH:mm", culture)</td>
+                        <td>@booking.ResourceName</td>
+                        <td>@booking.Status@(booking.IsReserved ? " (Reserved)" : "")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}

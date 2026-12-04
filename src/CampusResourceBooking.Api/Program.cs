@@ -66,6 +66,7 @@ builder.Services.Configure<IdentitySeedOptions>(builder.Configuration.GetSection
 builder.Services.AddScoped<IdentityInitializer>();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<BookingReviewService>();
+builder.Services.AddScoped<BookingCalendarService>();
 builder.Services.AddScoped<ResourceWriteService>();
 builder.Services.AddSingleton<IdentityInitializationService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IdentityInitializationService>());
