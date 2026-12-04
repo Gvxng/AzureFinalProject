@@ -37,13 +37,13 @@ public sealed class ResourceWriteService(BookingDbContext database, TimeProvider
             if (await bookings.AnyAsync(booking => booking.Status == BookingStatus.Approved && booking.EndUtc > now,
                 cancellationToken))
             {
-                return ResourceWriteStatus.ApprovedBookings;
+                return ResourceWriteStatus.RetirementBlockedByApprovedBooking;
             }
 
             if (await bookings.AnyAsync(booking => booking.Status == BookingStatus.Pending && booking.StartUtc > now,
                 cancellationToken))
             {
-                return ResourceWriteStatus.PendingBookings;
+                return ResourceWriteStatus.RetirementBlockedByFuturePendingBooking;
             }
 
             resource.IsRetired = true;
@@ -125,8 +125,8 @@ public enum ResourceWriteStatus
     NotFound,
     EditBlockedByRetirement,
     RetirementCompleted,
-    ApprovedBookings,
-    PendingBookings,
+    RetirementBlockedByApprovedBooking,
+    RetirementBlockedByFuturePendingBooking,
     Retry
 }
 

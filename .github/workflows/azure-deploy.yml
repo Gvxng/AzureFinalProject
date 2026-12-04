@@ -69,11 +69,15 @@ jobs:
             exit 1
           fi
 
+          read_form_token() {
+            sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$1" | head -n 1
+          }
+
           verify_sign_in() {
             local role="$1" email="$2" password="$3" html token status
             local cookies="$RUNNER_TEMP/booking-$role.cookies"
             html=$("${mvc_curl[@]}" --cookie-jar "$cookies" "$mvc_url/Account/Login")
-            token=$(sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$html")
+            token=$(read_form_token "$html")
             test -n "$token"
             status=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" --output /dev/null \
               --write-out '%{http_code}' --data-urlencode "Email=$email" --data-urlencode "Password=$password" \
@@ -95,7 +99,7 @@ jobs:
           cookies="$RUNNER_TEMP/booking-Member.cookies"
           form_url="$mvc_url/Bookings/Create/12"
           form_html=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" "$form_url")
-          form_token=$(sed -n 's/.*name="__RequestVerificationToken"[^>]*value="\([^"]*\)".*/\1/p' <<< "$form_html" | head -n 1)
+          form_token=$(read_form_token "$form_html")
           test -n "$form_token"
           submit_form() {
             "${mvc_curl[@]}" --cookie "$cookies" --data-urlencode "Date=$booking_date" \
@@ -112,6 +116,25 @@ jobs:
           calendar=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Admin.cookies" "$mvc_url/AdminCalendar?week=$booking_date")
           grep -F 'Study Room 4' <<< "$calendar" > /dev/null
           grep -F 'Approved (Reserved)' <<< "$calendar" > /dev/null
+
+          # Retire an unused classroom through the Admin MVC confirmation and check the Member catalog.
+          admin_cookies="$RUNNER_TEMP/booking-Admin.cookies"
+          retire_url="$mvc_url/AdminResources/Retire/1"
+          retire_html=$("${mvc_curl[@]}" --cookie "$admin_cookies" --cookie-jar "$admin_cookies" "$retire_url")
+          grep -F 'Retire Classroom A-101?' <<< "$retire_html" > /dev/null
+          retire_token=$(read_form_token "$retire_html")
+          test -n "$retire_token"
+          retire_result=$("${mvc_curl[@]}" --cookie "$admin_cookies" --cookie-jar "$admin_cookies" --output /dev/null \
+            --write-out '%{http_code} %{redirect_url}' --data-urlencode "__RequestVerificationToken=$retire_token" "$retire_url")
+          test "$retire_result" = "302 $mvc_url/Resources"
+          admin_catalog=$("${mvc_curl[@]}" --cookie "$admin_cookies" "$mvc_url/Resources")
+          grep -F 'Resource retired.' <<< "$admin_catalog" > /dev/null
+          member_catalog=$("${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Resources")
+          if grep -Fq 'Classroom A-101' <<< "$member_catalog"; then
+            echo '::error::The retired resource still appears in the Member catalog.'
+            exit 1
+          fi
+          echo 'Admin MVC retirement confirmed through HTTPS and the Member catalog.'
 
           docker compose logs --no-color api mvc > "$RUNNER_TEMP/booking-operations.log"
           for event in 'Request returned Created' 'Request returned ValidationFailed' \

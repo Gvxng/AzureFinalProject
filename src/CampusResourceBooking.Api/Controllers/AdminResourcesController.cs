@@ -57,10 +57,10 @@ public sealed class AdminResourcesController(ResourceWriteService resources, ILo
         ResourceWriteStatus.EditBlockedByRetirement =>
             Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "This resource has been retired and can no longer be edited."),
-        ResourceWriteStatus.ApprovedBookings =>
+        ResourceWriteStatus.RetirementBlockedByApprovedBooking =>
             Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "An approved booking is underway or upcoming for this resource."),
-        ResourceWriteStatus.PendingBookings =>
+        ResourceWriteStatus.RetirementBlockedByFuturePendingBooking =>
             Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "A future pending booking still needs review for this resource."),
         ResourceWriteStatus.Retry =>
