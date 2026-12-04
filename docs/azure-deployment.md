@@ -31,7 +31,7 @@ Open **Settings → Secrets and variables → Actions**. Add these repository va
 | `AZURE_API_APP_NAME` | API App Service name |
 | `AZURE_MVC_APP_NAME` | MVC App Service name |
 | `AZURE_SQL_SERVER_NAME` | Azure SQL logical server name in the project resource group |
-| `AZURE_DEPLOY_RUNNER` | Optional label for a trusted x86-64 Linux deployment runner. The default is `ubuntu-latest`. A self-hosted runner needs Docker with its daemon running, Azure CLI, GitHub CLI, `curl`, and `jq`. |
+| `AZURE_DEPLOY_RUNNER` | Optional label for a trusted x86-64 Linux deployment runner. The default is `ubuntu-latest`. A self-hosted runner needs Docker with its daemon running, Azure CLI, GitHub CLI, curl 7.84 or newer, and HTTPS access to GitHub Actions artifact storage. |
 
 Add the **repository secret** `AZURE_SQL_MIGRATION_CONNECTION_STRING` with an encrypted Azure SQL connection string for a dedicated migration account that can apply the EF Core schema and reference-data changes. The API uses its own runtime credentials. The `.env` file and its local SQL Server password belong to Docker Compose.
 
@@ -54,7 +54,7 @@ The hosted demo accounts are `member1@example.test`, `member2@example.test`, `ad
 
 Both ACR repositories used tag `908881a33d98f6ae4aaff1a151ab20e36c430306` for the Compose rehearsal and the initial manual App Service deployment. The API digest begins `sha256:d8fc97aecad3`. The MVC digest begins `sha256:afb3ebae1c53`.
 
-The dedicated SQL migration account applied four migrations before any Identity users existed. Two containers running the published API image started together against Azure SQL with the restricted runtime account. Both reached `/health/ready` without restarting and authenticated both roles. Azure SQL contained four users and two assignments for each of the Member and Admin roles. The Compose rehearsal using the published tags also passed concurrent boot, authorization, booking approval, and database outage checks. [Branch CI evidence](https://github.com/Gvxng/AzureFinalProject/actions/runs/47260087106)
+The dedicated SQL migration account applied four migrations, including the catalog seed. Startup Identity provisioning is a separate step. The API runtime account uses Key Vault credentials to seed the four accounts under the shared SQL lock, so the migration account needs no Identity passwords. Two containers running the published API image started together against Azure SQL with the restricted runtime account. Both reached `/health/ready` without restarting and authenticated both roles. Azure SQL contained four users and two assignments for each of the Member and Admin roles. The Compose rehearsal using the published tags also passed concurrent boot, authorization, booking approval, and database outage checks. [Branch CI evidence](https://github.com/Gvxng/AzureFinalProject/actions/runs/47260087106)
 
 Both HTTPS endpoints passed. All six API Key Vault references showed Resolved. The API reported ready and listed all 20 seeded resources through its restricted database account. The Admin approved and rejected temporary requests through that same runtime account. Member and Admin each signed in through MVC and obtained access to their protected pages. The API also issued a valid JWT for each role and enforced role authorization. Application Insights recorded successful requests for both App Service names. To reproduce that check, run the following query from the project's Log Analytics workspace Logs view.
 
@@ -70,6 +70,21 @@ The take-home lab supplies the resource-group, SQL firewall, migration, and depl
 
 ## Verify and recover a release
 
-Check the GitHub Actions run for the two published image tags, successful migration, and both HTTPS checks. Open `/health/ready` on the API and the MVC home page to confirm the app is reachable. Each image tag includes the commit SHA, workflow run ID, and attempt so you can match it to the deployment.
+Check the GitHub Actions run for the published tags, the migration result, and both HTTPS checks. The workflow checks for HTTP 200 and an exact `X-Booking-Build` header on the API readiness endpoint and the MVC home page. The build identifier is compiled into each image during the Compose build. App Service may serve the previous container during rollout, so the workflow keeps polling until the expected build answers. On a deploy-only retry, the tag reflects the retry while the build identifier still reports the attempt that built and tested the images. [App Service container rollout](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container#troubleshoot-what-to-do-if-you-dont-see-the-updated-container)
+
+In Application Insights, verify booking requests and Admin approval and rejection after deploying a build with booking telemetry. Use the Log Analytics workspace Logs view and look for the expected operation and outcome from each app involved in the flow. The API records domain outcomes, including lock retries, and MVC records the API response status. [Application Insights structured logs](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-add-modify#add-log-attributes)
+
+```kusto
+AppTraces
+| where TimeGenerated > ago(24h)
+| where isnotempty(tostring(Properties.BookingOperation))
+| project TimeGenerated, AppRoleName, SeverityLevel,
+    Operation = tostring(Properties.BookingOperation),
+    Outcome = tostring(Properties.BookingOutcome),
+    BookingId = tostring(Properties.BookingId)
+| order by TimeGenerated desc
+```
 
 If a deployment fails after publishing or updating one app, check the failed step and the App Service container logs. If both previously deployed images support the current database schema, you can select those ACR tags in each App Service app’s Deployment Center. A schema change needs its own recovery plan because rolling back images leaves the applied migrations in place.
+
+If a runner is forcibly stopped during migration, check the project Azure SQL logical server under **Networking** after the run ends. Find the rule named `github-migration-<run-id>-<attempt>` for that completed or cancelled run. Remove that specific rule if it remains. Keep the API outbound rules and any migration rule for an active run. [Azure SQL firewall rules](https://learn.microsoft.com/en-us/azure/azure-sql/database/firewall-configure)

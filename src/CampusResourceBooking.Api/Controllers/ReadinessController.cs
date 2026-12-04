@@ -1,3 +1,4 @@
+using System.Reflection;
 using CampusResourceBooking.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -8,10 +9,14 @@ namespace CampusResourceBooking.Api.Controllers;
 [Route("health/ready")]
 public sealed class ReadinessController(HealthCheckService healthChecks) : ControllerBase
 {
+    private static readonly string BuildId = typeof(ReadinessController).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+
     [HttpGet]
     [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
     public async Task<ActionResult<ReadinessResponse>> Get(CancellationToken cancellationToken)
     {
+        Response.Headers["X-Booking-Build"] = BuildId;
         var report = await healthChecks.CheckHealthAsync(cancellationToken);
         if (report.Status == HealthStatus.Healthy)
         {

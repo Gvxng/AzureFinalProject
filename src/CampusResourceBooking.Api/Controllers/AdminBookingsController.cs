@@ -9,7 +9,7 @@ namespace CampusResourceBooking.Api.Controllers;
 [ApiController]
 [Route("api/admin/bookings")]
 [Authorize(Roles = "Admin")]
-public sealed class AdminBookingsController(BookingReviewService bookings) : ControllerBase
+public sealed class AdminBookingsController(BookingReviewService bookings, ILogger<AdminBookingsController> logger) : ControllerBase
 {
     private const string InvalidIdMessage = "The booking ID must be a positive integer.";
 
@@ -41,6 +41,9 @@ public sealed class AdminBookingsController(BookingReviewService bookings) : Con
         int id, BookingDecision decision, CancellationToken cancellationToken)
     {
         var result = await bookings.ReviewAsync(id, decision, cancellationToken);
+        logger.Log(result.Status == BookingReviewStatus.Retry ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for booking {BookingId} with status {BookingStatus}.",
+            decision.ToString(), result.Status.ToString(), id, result.Booking?.Status ?? result.CurrentStatus);
         return result.Status switch
         {
             BookingReviewStatus.Reviewed => Ok(result.Booking),

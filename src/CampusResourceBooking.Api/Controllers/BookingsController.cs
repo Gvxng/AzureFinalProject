@@ -9,7 +9,7 @@ namespace CampusResourceBooking.Api.Controllers;
 [ApiController]
 [Route("api/bookings")]
 [Authorize(Roles = "Member,Admin")]
-public sealed class BookingsController(BookingService bookings, TimeProvider clock) : ControllerBase
+public sealed class BookingsController(BookingService bookings, TimeProvider clock, ILogger<BookingsController> logger) : ControllerBase
 {
     [HttpPost]
     public async Task<ActionResult<BookingResponse>> Create(BookingRequest request, CancellationToken cancellationToken)
@@ -27,6 +27,9 @@ public sealed class BookingsController(BookingService bookings, TimeProvider clo
         }
 
         var result = await bookings.CreateAsync(ownerId, request.ResourceId, window.Value, cancellationToken);
+        logger.Log(result.Status == BookingCreationStatus.Retry ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for booking {BookingId} and resource {ResourceId}.",
+            "Request", result.Status.ToString(), result.Booking?.Id ?? result.ExistingBookingId, request.ResourceId);
         return result.Status switch
         {
             BookingCreationStatus.Created => StatusCode(StatusCodes.Status201Created, result.Booking),
