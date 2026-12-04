@@ -42,7 +42,7 @@ public sealed class AdminResourcesController(ResourceWriteService resources, ILo
     {
         var status = await resources.RetireAsync(id, cancellationToken);
         LogOutcome("Retire", status, id);
-        return status == ResourceWriteStatus.RetiredSuccessfully ? NoContent() : WriteFailure(status);
+        return status == ResourceWriteStatus.RetirementCompleted ? NoContent() : WriteFailure(status);
     }
 
     private ActionResult WriteFailure(ResourceWriteStatus status) => status switch
@@ -54,7 +54,7 @@ public sealed class AdminResourcesController(ResourceWriteService resources, ILo
             })),
         ResourceWriteStatus.NotFound =>
             Problem(statusCode: StatusCodes.Status404NotFound, title: "Resource not found."),
-        ResourceWriteStatus.Retired =>
+        ResourceWriteStatus.EditBlockedByRetirement =>
             Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "This resource has been retired and can no longer be edited."),
         ResourceWriteStatus.ApprovedBookings =>
@@ -64,7 +64,7 @@ public sealed class AdminResourcesController(ResourceWriteService resources, ILo
             Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "A future pending booking still needs review for this resource."),
         ResourceWriteStatus.Retry =>
-            Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Resource retirement is temporarily unavailable.",
+            Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Resource retirement is temporarily unavailable. Try again shortly.",
                 extensions: new Dictionary<string, object?> { ["retryable"] = true }),
         _ => throw new InvalidOperationException($"Unexpected resource write status: {status}.")
     };

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CampusResourceBooking.Mvc.Models;
 
-public sealed record ResourceRetirementFailure(int Id, string Message);
+public sealed record ResourceRetirementFailure(int? Id, string Message);
 
 public sealed record ResourceCategory(int Id, string Name);
 
@@ -34,7 +34,7 @@ public sealed class ResourceForm
     public List<ResourceCategory> Categories { get; set; } = [];
 }
 
-// Problem Details body returned by the API for 400 and 409 responses.
+// Problem Details body returned by resource writes.
 public sealed record ApiProblem(string? Title, Dictionary<string, string[]>? Errors);
 
 public sealed class ResourceCatalogViewModel

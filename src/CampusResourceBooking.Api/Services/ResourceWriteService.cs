@@ -29,7 +29,7 @@ public sealed class ResourceWriteService(BookingDbContext database, TimeProvider
 
             if (resource.IsRetired)
             {
-                return ResourceWriteStatus.RetiredSuccessfully;
+                return ResourceWriteStatus.RetirementCompleted;
             }
 
             var now = clock.GetUtcNow();
@@ -49,7 +49,7 @@ public sealed class ResourceWriteService(BookingDbContext database, TimeProvider
             resource.IsRetired = true;
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return ResourceWriteStatus.RetiredSuccessfully;
+            return ResourceWriteStatus.RetirementCompleted;
         }
         catch (Exception error) when (SqlServerErrors.IsLockFailure(error))
         {
@@ -68,10 +68,18 @@ public sealed class ResourceWriteService(BookingDbContext database, TimeProvider
 
         if (resource.IsRetired)
         {
-            return new(ResourceWriteStatus.Retired);
+            return new(ResourceWriteStatus.EditBlockedByRetirement);
         }
 
-        return await SaveAsync(resource, request, cancellationToken);
+        try
+        {
+            return await SaveAsync(resource, request, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            var current = await database.Entry(resource).GetDatabaseValuesAsync(cancellationToken);
+            return new(current is null ? ResourceWriteStatus.NotFound : ResourceWriteStatus.EditBlockedByRetirement);
+        }
     }
 
     private async Task<ResourceWriteResult> SaveAsync(
@@ -115,8 +123,8 @@ public enum ResourceWriteStatus
     Saved,
     InvalidCategory,
     NotFound,
-    Retired,
-    RetiredSuccessfully,
+    EditBlockedByRetirement,
+    RetirementCompleted,
     ApprovedBookings,
     PendingBookings,
     Retry

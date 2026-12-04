@@ -18,7 +18,7 @@ The course slides *DotNet with Docker* (pp. 12 and 18–19) show how to publish 
 
 ## Resource write grants
 
-Apply these grants in the project database as its owner. Replace `campus_booking_api` if the runtime principal has a different name. The API creates and edits resources after it authorizes the Admin role. EF Core migrations supply the schema.
+Apply these grants in the project database as its owner before deploying a build that creates, edits, or retires resources. Replace `campus_booking_api` if the runtime principal has a different name. The automatic deployment uses a separate principal for EF Core migrations. Verify the grant using the API runtime principal as part of the rollout.
 
 ```sql
 GRANT INSERT ON OBJECT::dbo.Resources TO [campus_booking_api];
@@ -94,7 +94,7 @@ AppTraces
 | order by TimeGenerated desc
 ```
 
-For Admin resource creation and editing, use the same workspace table and inspect `Properties.ResourceOperation`, `Properties.ResourceOutcome`, and `Properties.ResourceId`. Make a create request and an edit request on the deployed app and verify the resource in the Member catalog.
+For Admin resource creation, editing, and retirement, use the same workspace table and inspect `Properties.ResourceOperation`, `Properties.ResourceOutcome`, and `Properties.ResourceId`. Create and edit a test resource on the deployed app, verify it in the Member catalog, then retire it and confirm it leaves the catalog.
 
 If a deployment fails after publishing or updating one app, check the failed step and the App Service container logs. If both previously deployed images support the current database schema, you can select those ACR tags in each App Service app’s Deployment Center. A schema change needs its own recovery plan because rolling back images leaves the applied migrations in place.
 

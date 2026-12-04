@@ -134,19 +134,35 @@ def hold_application_lock(key, database="CampusResourceBooking"):
     assert lock_session.returncode == 0
 
 
-def verify_lock_timeout(token):
+def verify_lock_timeout(token, admin):
     with hold_application_lock("CampusResourceBooking:Resource:11"):
         result = create(token, booking_payload(11), 503)
         assert result["retryable"] is True
+        result = request("/api/admin/resources/11", 503, token=admin, method="DELETE")
+        assert result["retryable"] is True
 
     assert sql("SELECT COUNT(*) FROM Bookings WHERE ResourceId = 11;") == "0"
+    assert sql("SELECT IsRetired FROM Resources WHERE Id = 11;") == "0"
     assert create(token, booking_payload(11), 201)["status"] == "Pending"
 
 
 def race_request_and_retirement(resource_id, member, admin, retirement_first):
     key = f"CampusResourceBooking:Resource:{resource_id}"
-    waiters = """SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_database_id = DB_ID()
-        AND resource_type = 'APPLICATION' AND request_status = 'WAIT';"""
+    fixture_tag = secrets.token_hex(16)
+    waiters = f"""SELECT COUNT(*)
+        FROM sys.dm_tran_locks AS waiter
+        WHERE waiter.resource_database_id = DB_ID()
+            AND waiter.resource_type = 'APPLICATION' AND waiter.request_status = 'WAIT'
+            AND EXISTS (
+                SELECT 1
+                FROM sys.dm_tran_locks AS holder
+                JOIN sys.dm_exec_sessions AS fixture ON fixture.session_id = holder.request_session_id
+                WHERE fixture.context_info = 0x{fixture_tag}
+                    AND holder.resource_database_id = waiter.resource_database_id
+                    AND holder.resource_type = waiter.resource_type
+                    AND holder.resource_description = waiter.resource_description
+                    AND holder.request_status = 'GRANT'
+            )"""
     retirement = f"/api/admin/resources/{resource_id}"
     booking = booking_payload(resource_id) | {"date": (datetime.date.today() + datetime.timedelta(days=60)).isoformat()}
     calls = [("/api/bookings", {"token": member, "body": booking}),
@@ -156,19 +172,23 @@ def race_request_and_retirement(resource_id, member, admin, retirement_first):
 
     # Queue both HTTP calls on the same held SQL lock and control which enters the queue first.
     with subprocess.Popen(sql_command(f"""
+        SET CONTEXT_INFO 0x{fixture_tag};
         BEGIN TRANSACTION;
         DECLARE @result int;
         EXEC @result = sys.sp_getapplock @Resource = N'{key}', @LockMode = 'Exclusive',
             @LockOwner = 'Transaction', @LockTimeout = 0;
         IF @result < 0 THROW 50000, 'Could not hold fixture lock.', 1;
-        DECLARE @description nvarchar(256) = (
-            SELECT resource_description FROM sys.dm_tran_locks
-            WHERE request_session_id = @@SPID AND resource_type = 'APPLICATION');
-        DECLARE @deadline datetime2 = DATEADD(second, 8, SYSUTCDATETIME());
-        WHILE (SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_database_id = DB_ID()
-            AND resource_type = 'APPLICATION' AND resource_description = @description AND request_status = 'WAIT') < 2
+        DECLARE @startupDeadline datetime2 = DATEADD(second, 8, SYSUTCDATETIME());
+        DECLARE @secondRequestDeadline datetime2;
+        WHILE 1 = 1
         BEGIN
-            IF SYSUTCDATETIME() >= @deadline THROW 50001, 'Both requests did not queue on the resource lock.', 1;
+            DECLARE @waiting int = ({waiters});
+            IF @waiting = 2 BREAK;
+            -- Once the first request waits, the second must arrive before the API's 3-second timeout.
+            IF @waiting = 1 AND @secondRequestDeadline IS NULL
+                SET @secondRequestDeadline = DATEADD(millisecond, 2500, SYSUTCDATETIME());
+            IF SYSUTCDATETIME() >= COALESCE(@secondRequestDeadline, @startupDeadline)
+                THROW 50001, 'Both requests did not queue on the resource lock.', 1;
             WAITFOR DELAY '00:00:00.050';
         END;
         COMMIT TRANSACTION;
@@ -208,14 +228,16 @@ def verify_retirement(member, admin):
     assert "approved" in request(route, 409, token=admin, method="DELETE")["title"]
     sql(f"UPDATE Bookings SET StartUtc = DATEADD(minute, -10, SYSDATETIMEOFFSET()) WHERE Id = {booking['id']};")
     assert "approved" in request(route, 409, token=admin, method="DELETE")["title"]
-    sql(f"""UPDATE Bookings SET StartUtc = DATEADD(hour, -2, SYSDATETIMEOFFSET()),
-        EndUtc = DATEADD(hour, -1, SYSDATETIMEOFFSET()) WHERE Id = {booking['id']};""")
+    sql(f"""UPDATE Bookings SET StartUtc = '2020-01-06T14:00:00+00:00',
+        EndUtc = '2020-01-06T14:30:00+00:00' WHERE Id = {booking['id']};""")
     request(route, 204, token=admin, method="DELETE")
     request(route, 204, token=admin, method="DELETE")
     request("/api/resources/20", 404, token=member)
     assert 20 not in {resource["id"] for resource in request("/api/resources", 200, token=member)}
     past = next(row for row in request("/api/bookings/mine", 200, token=member) if row["id"] == booking["id"])
     assert (past["resourceId"], past["resourceName"], past["status"]) == (20, booking["resourceName"], "Approved")
+    calendar = request("/api/admin/calendar?from=2020-01-06&to=2020-01-13", 200, token=admin)
+    assert next(row for row in calendar if row["id"] == booking["id"]) == past
     print("SQL Server verified both retirement race orders, booking blockers, and retained history.")
 
 
@@ -528,7 +550,7 @@ def main():
     assert sql(f"SELECT Status FROM Bookings WHERE Id = {other_booking['id']};") == "Pending"
     create(token, booking_payload(9, "15:00", "15:30"), 409)
 
-    verify_lock_timeout(token)
+    verify_lock_timeout(token, admin_token)
     verify_review(token, other_token, admin_token)
     verify_review_deadlock(token, admin_token)
     verify_retirement(token, admin_token)

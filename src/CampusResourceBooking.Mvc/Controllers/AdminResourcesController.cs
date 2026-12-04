@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using CampusResourceBooking.Mvc.Models;
 using CampusResourceBooking.Mvc.Services;
@@ -6,17 +7,18 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CampusResourceBooking.Mvc.Controllers;
 
-// Admin screens to add and edit catalog resources. Antiforgery is validated globally for every POST.
+// Admin screens to add, edit, and retire resources. Antiforgery is validated globally for every POST.
 [Authorize(Roles = "Admin")]
 [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
 public sealed class AdminResourcesController(BookingApiClient bookingApi) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Retire([FromRoute] int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Retire(
+        [FromRoute, Range(1, int.MaxValue)] int id, CancellationToken cancellationToken)
     {
-        if (id <= 0)
+        if (!ModelState.IsValid || id == 0)
         {
-            return NotFound();
+            return InvalidRetirementId();
         }
 
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
@@ -24,11 +26,12 @@ public sealed class AdminResourcesController(BookingApiClient bookingApi) : Cont
     }
 
     [HttpPost, ActionName(nameof(Retire))]
-    public async Task<IActionResult> ConfirmRetirement([FromRoute] int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> ConfirmRetirement(
+        [FromRoute, Range(1, int.MaxValue)] int id, CancellationToken cancellationToken)
     {
-        if (id <= 0)
+        if (!ModelState.IsValid || id == 0)
         {
-            return NotFound();
+            return InvalidRetirementId();
         }
 
         var (status, problem) = await bookingApi.RetireResourceAsync(id, cancellationToken);
@@ -40,12 +43,21 @@ public sealed class AdminResourcesController(BookingApiClient bookingApi) : Cont
 
         if (status == HttpStatusCode.Conflict || (int)status >= 500)
         {
-            Response.StatusCode = status == HttpStatusCode.Conflict ? 409 : 503;
-            return View("RetirementUnavailable", new ResourceRetirementFailure(id,
-                problem?.Title ?? "Retirement could not be confirmed. Check the catalog before trying again."));
+            return ShowRetirementFailure(status == HttpStatusCode.Conflict ? HttpStatusCode.Conflict : HttpStatusCode.ServiceUnavailable,
+                problem?.Title ?? "Retirement could not be confirmed. Check the catalog before trying again.", id);
         }
 
         return await this.HandleApiFailureAsync(status);
+    }
+
+    private IActionResult InvalidRetirementId() =>
+        ShowRetirementFailure(HttpStatusCode.BadRequest, "Choose a valid resource from the catalog to retire.");
+
+    private IActionResult ShowRetirementFailure(HttpStatusCode status, string message, int? id = null)
+    {
+        var result = View("RetirementUnavailable", new ResourceRetirementFailure(id, message));
+        result.StatusCode = (int)status;
+        return result;
     }
 
     // GET /AdminResources/Create

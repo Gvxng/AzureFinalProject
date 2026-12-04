@@ -2,5 +2,8 @@
 
 <h1>Resource retirement</h1>
 <p role="alert">@Model.Message</p>
-<p><a asp-controller="Resources" asp-action="Details" asp-route-id="@Model.Id">Check resource details</a></p>
+@if (Model.Id is int id)
+{
+    <p><a asp-controller="Resources" asp-action="Details" asp-route-id="@id">Check resource details</a></p>
+}
 <p><a asp-controller="Resources" asp-action="Index">Back to the catalog</a></p>
