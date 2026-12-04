@@ -66,6 +66,10 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         CancellationToken cancellationToken) =>
         GetJsonAsync<List<BookingSummary>>("/api/admin/bookings", cancellationToken);
 
+    public Task<(HttpStatusCode Status, BookingSummary? Booking)> GetReviewBookingAsync(
+        int id, CancellationToken cancellationToken) =>
+        GetJsonAsync<BookingSummary>($"/api/admin/bookings/{id}", cancellationToken);
+
     public Task<(HttpStatusCode Status, BookingProblem? Problem)> ApproveBookingAsync(
         int id, CancellationToken cancellationToken) =>
         ReviewBookingAsync($"/api/admin/bookings/{id}/approve", cancellationToken);

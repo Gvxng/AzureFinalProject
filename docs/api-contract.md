@@ -28,6 +28,7 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 | `PUT /api/admin/resources/{id}` | Admin | Accepts the resource write body. Returns `200` with the updated resource detail. |
 | `DELETE /api/admin/resources/{id}` | Admin | Takes no body. Retires an eligible resource and returns `204`. Returns `409` with a reason if a Pending booking for that resource starts in the future or an Approved booking ends in the future. |
 | `GET /api/admin/bookings` | Admin | Returns `200` with Pending bookings whose start is in the future, ordered by start and then ID. Each response includes `ownerId` (the Identity account ID as a string). |
+| `GET /api/admin/bookings/{id}` | Admin | Returns `200` with the booking, its effective status, and `ownerId`. Use this to check the outcome after an interrupted decision. |
 | `POST /api/admin/bookings/{id}/approve` | Admin | Takes no request body. Returns `200` with the Approved booking response. An overlap with an Approved booking returns `409` and preserves Pending. |
 | `POST /api/admin/bookings/{id}/reject` | Admin | Takes no request body. Returns `200` with the Rejected booking response. |
 | `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. |
@@ -42,7 +43,7 @@ A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `end
 
 New bookings must start in the future, last at least 30 minutes, and fit within 08:00–20:00 on a single Toronto date. Use start-inclusive, end-exclusive intervals so back-to-back bookings do not conflict. Admin approval and rejection require a Pending booking before its start. Return `409` if the booking is no longer eligible for the action. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
 
-Both review actions return `404` for an unknown booking and `503` with `retryable: true` for a lock timeout or deadlock. A failed review leaves the persisted booking state intact.
+Both review actions return `400` with an `id` validation error for an invalid booking ID, `404` for an unknown booking, and `503` with `retryable: true` for a lock timeout or deadlock. A review conflict returns `409` Problem Details with the effective booking status in `currentStatus` (for example, `Pending` for an overlap or `Expired` when the review window has closed). A failed review leaves the persisted booking state intact.
 
 ## Request and response examples
 

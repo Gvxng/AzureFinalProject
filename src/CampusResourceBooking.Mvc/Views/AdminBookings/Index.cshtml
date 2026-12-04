@@ -11,6 +11,10 @@
 {
     <p role="status">@message</p>
 }
+@if (TempData["ReviewBookingId"] is int bookingId)
+{
+    <p><a asp-action="Status" asp-route-id="@bookingId">Check booking #@bookingId status</a></p>
+}
 
 @if (Model.Count == 0)
 {

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import datetime
 import json
 import os
+import secrets
 import subprocess
 import threading
 import time
@@ -15,13 +16,13 @@ API_URL = "http://127.0.0.1:" + os.environ.get("API_HOST_PORT", "5081")
 BOOKING_DATE = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
 
 
-def exchange(path, *, token=None, body=None, method=None):
+def exchange(path, *, token=None, body=None, method=None, base_url=API_URL):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    message = urllib.request.Request(API_URL + path, data=data, headers=headers, method=method)
+    message = urllib.request.Request(base_url + path, data=data, headers=headers, method=method)
     try:
         response = urllib.request.urlopen(message, timeout=25)
     except urllib.error.HTTPError as failure:
@@ -174,6 +175,7 @@ def verify_review(member, other_member, admin):
             (job.result() for job in jobs), key=lambda result: result[0])
     assert (success, conflict) == (200, 409)
     assert approved["status"] == "Approved" and "overlaps" in problem["title"]
+    assert problem["currentStatus"] == "Pending"
     assert sql(f"SELECT Status FROM Bookings WHERE ResourceId = {resource_id} ORDER BY Status;").splitlines() == [
         "Approved", "Pending"
     ]
@@ -187,7 +189,13 @@ def verify_review(member, other_member, admin):
             assert retry["retryable"] is True
     assert sql(f"SELECT Status FROM Bookings WHERE Id = {pending['id']};") == "Pending"
     assert request(route + "/reject", 200, token=admin, method="POST")["status"] == "Rejected"
-    request(route + "/approve", 409, token=admin, method="POST")
+    stale = request(route + "/approve", 409, token=admin, method="POST")
+    assert stale["currentStatus"] == "Rejected"
+    approved_route = f"/api/admin/bookings/{approved['id']}"
+    stale = request(approved_route + "/reject", 409, token=admin, method="POST")
+    assert stale["currentStatus"] == "Approved"
+    assert request(approved_route, 200, token=admin)["status"] == "Approved"
+    request(approved_route, 403, token=member)
     for start, end in (("08:30", "09:00"), ("09:30", "10:00")):
         adjacent = create(member, booking_payload(resource_id, start, end), 201)
         decision = request(f"/api/admin/bookings/{adjacent['id']}/approve", 200, token=admin, method="POST")
@@ -200,9 +208,61 @@ def verify_review(member, other_member, admin):
         WHERE Id = {expired['id']};
     """)
     assert expired["id"] not in {booking["id"] for booking in request("/api/admin/bookings", 200, token=admin)}
+    expired_route = f"/api/admin/bookings/{expired['id']}"
     for action in ("approve", "reject"):
-        request(f"/api/admin/bookings/{expired['id']}/{action}", 409, token=admin, method="POST")
+        stale = request(expired_route + "/" + action, 409, token=admin, method="POST")
+        assert stale["currentStatus"] == "Expired"
+    assert request(expired_route, 200, token=admin)["status"] == "Expired"
     assert sql(f"SELECT Status FROM Bookings WHERE Id = {expired['id']};") == "Pending"
+
+
+def verify_runtime_permissions(member, admin):
+    # Give a disposable SQL login the same least-privilege booking grants as the Azure runtime.
+    password = "Aa1!" + secrets.token_hex(24)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::add-mask::{password}", flush=True)
+    sql(f"""
+        CREATE LOGIN [booking_runtime_fixture] WITH PASSWORD = N'{password}';
+        CREATE USER [booking_runtime_fixture] FOR LOGIN [booking_runtime_fixture];
+        GRANT SELECT ON OBJECT::dbo.[__EFMigrationsHistory] TO [booking_runtime_fixture];
+        GRANT SELECT ON OBJECT::dbo.ResourceCategories TO [booking_runtime_fixture];
+        GRANT SELECT ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
+        GRANT SELECT, INSERT ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
+        GRANT UPDATE (Status) ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
+    """)
+    approve_id = create(member, booking_payload(16), 201)["id"]
+    reject_id = create(member, booking_payload(17), 201)["id"]
+    runtime_env = dict(os.environ,
+        ConnectionStrings__BookingDatabase="Server=sql,1433;Database=CampusResourceBooking;"
+        "User Id=booking_runtime_fixture;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5",
+        BookingDatabase__LocalPassword=password)
+    container_id = subprocess.check_output([
+        "docker", "compose", "run", "--detach", "--rm", "--no-deps", "--publish", "127.0.0.1::8080",
+        "--env", "ConnectionStrings__BookingDatabase", "--env", "BookingDatabase__LocalPassword", "api",
+    ], env=runtime_env, text=True, timeout=60).strip()
+    try:
+        address = subprocess.check_output(
+            ["docker", "port", container_id, "8080/tcp"], text=True, timeout=15).strip()
+        runtime_url = "http://" + address
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urllib.request.urlopen(runtime_url + "/health/ready", timeout=2) as response:
+                    assert json.load(response)["status"] == "ready"
+                    break
+            except (urllib.error.URLError, TimeoutError) as error:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("The restricted API did not become ready.") from error
+                time.sleep(0.5)
+
+        approved = request(f"/api/admin/bookings/{approve_id}/approve", 200,
+                           token=admin, method="POST", base_url=runtime_url)
+        rejected = request(f"/api/admin/bookings/{reject_id}/reject", 200,
+                           token=admin, method="POST", base_url=runtime_url)
+        assert approved["status"] == "Approved" and rejected["status"] == "Rejected"
+        print("Approval and rejection passed using a SQL login with column-level UPDATE on Bookings.Status.")
+    finally:
+        subprocess.run(["docker", "stop", container_id], check=True, timeout=30)
 
 
 def main():
@@ -272,6 +332,7 @@ def main():
     verify_lock_timeout(token)
     verify_review(token, other_token, admin_token)
     verify_review_deadlock(token, admin_token)
+    verify_runtime_permissions(token, admin_token)
     print("Booking checks passed against SQL Server.")
 
 

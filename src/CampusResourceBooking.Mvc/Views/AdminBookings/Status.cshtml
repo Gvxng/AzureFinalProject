@@ -1,0 +1,10 @@
+@model CampusResourceBooking.Mvc.Models.BookingSummary
+
+<h1>Booking #@Model.Id</h1>
+<dl>
+    <dt>Resource</dt>
+    <dd>@Model.ResourceName</dd>
+    <dt>Current status</dt>
+    <dd>@Model.Status</dd>
+</dl>
+<p><a asp-action="Index">Back to the review queue</a></p>

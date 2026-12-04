@@ -29,4 +29,5 @@ public sealed class BookingForm
 public sealed record BookingSummary(
     int Id, int ResourceId, string ResourceName, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status);
 
-public sealed record BookingProblem(string? Title, Dictionary<string, string[]>? Errors, int? ExistingBookingId);
+public sealed record BookingProblem(
+    string? Title, Dictionary<string, string[]>? Errors, int? ExistingBookingId, string? CurrentStatus = null);

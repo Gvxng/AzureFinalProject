@@ -77,6 +77,8 @@ public class BookingWindowTests
         var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
         var booking = new Booking { OwnerId = "member", Status = status, StartUtc = now.AddSeconds(secondsUntilStart) };
 
-        Assert.Equal(expected, booking.CanBeReviewedAt(now));
+        var isReviewable = Booking.ReviewableAt(now).Compile()(booking);
+
+        Assert.Equal(expected, isReviewable);
     }
 }

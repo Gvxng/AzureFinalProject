@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 
 namespace CampusResourceBooking.Api.Data;
@@ -13,7 +14,11 @@ public sealed class Booking
     public DateTimeOffset EndUtc { get; set; }
     public BookingStatus Status { get; set; }
 
-    public bool CanBeReviewedAt(DateTimeOffset now) => Status == BookingStatus.Pending && StartUtc > now;
+    public static Expression<Func<Booking, bool>> ReviewableAt(DateTimeOffset now) =>
+        booking => booking.Status == BookingStatus.Pending && booking.StartUtc > now;
+
+    public static string EffectiveStatusAt(BookingStatus status, DateTimeOffset startUtc, DateTimeOffset now) =>
+        status == BookingStatus.Pending && startUtc <= now ? "Expired" : status.ToString();
 }
 
 public enum BookingStatus
