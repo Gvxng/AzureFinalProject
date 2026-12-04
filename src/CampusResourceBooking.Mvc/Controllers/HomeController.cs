@@ -14,7 +14,12 @@ public sealed class HomeController(BookingApiClient bookingApi) : Controller
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         Response.Headers["X-Booking-Build"] = BuildId;
-        var isReady = await bookingApi.IsReadyAsync(cancellationToken);
+        var (isReady, apiBuildId) = await bookingApi.GetReadinessAsync(cancellationToken);
+        if (apiBuildId is not null)
+        {
+            Response.Headers["X-Booking-Api-Build"] = apiBuildId;
+        }
+
         var view = View(isReady);
         view.StatusCode = isReady ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
         return view;

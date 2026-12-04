@@ -23,6 +23,8 @@ public sealed class BookingsController(BookingService bookings, TimeProvider clo
         var (window, errors) = BookingWindow.Validate(request.Date, request.StartTime, request.EndTime, clock.GetUtcNow());
         if (window is null)
         {
+            logger.LogInformation("Booking operation {BookingOperation} returned {BookingOutcome} for resource {ResourceId}.",
+                "Request", "ValidationFailed", request.ResourceId);
             return ValidationProblem(new ValidationProblemDetails(errors));
         }
 
