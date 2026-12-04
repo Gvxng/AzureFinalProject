@@ -7,6 +7,7 @@ namespace CampusResourceBooking.Mvc.Models;
 public sealed class AdminCalendarViewModel
 {
     private const int DaysPerWeek = 7;
+    private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
 
     [Display(Name = "Show the week of")]
     [CalendarDate(ErrorMessage = "Enter a valid date as YYYY-MM-DD.")]
@@ -22,9 +23,6 @@ public sealed class AdminCalendarViewModel
     public DateOnly WeekEnd => WeekStart.AddDays(DayCount - 1);
 
     [BindNever]
-    public int DayCount => Math.Min(DaysPerWeek, DateOnly.MaxValue.DayNumber - WeekStart.DayNumber + 1);
-
-    [BindNever]
     public DateOnly? PreviousWeek => WeekStart.DayNumber >= DaysPerWeek ? WeekStart.AddDays(-DaysPerWeek) : null;
 
     [BindNever]
@@ -32,15 +30,36 @@ public sealed class AdminCalendarViewModel
         ? WeekStart.AddDays(DaysPerWeek) : null;
 
     [BindNever]
-    public List<CalendarDay> Days { get; set; } = [];
+    public List<CalendarDay> Days { get; private set; } = [];
 
     [BindNever]
     public int BookingCount => Days.Sum(day => day.Bookings.Count);
 
-    public void ShowWeek(DateOnly selected)
+    private int DayCount => Math.Min(DaysPerWeek, DateOnly.MaxValue.DayNumber - WeekStart.DayNumber + 1);
+
+    public void ShowWeek(DateOnly? selectedDate, DateTimeOffset now)
     {
+        var selected = selectedDate ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Toronto).DateTime);
         var daysSinceMonday = ((int)selected.DayOfWeek + 6) % DaysPerWeek;
         WeekStart = selected.AddDays(-daysSinceMonday);
+    }
+
+    public void SetBookings(IEnumerable<BookingSummary> bookings)
+    {
+        // Calendar results already arrive in start-time and ID order.
+        var byDay = bookings.Select(booking =>
+        {
+            var start = TimeZoneInfo.ConvertTime(booking.StartUtc, Toronto).DateTime;
+            var end = TimeZoneInfo.ConvertTime(booking.EndUtc, Toronto).DateTime;
+            var row = new CalendarBooking(booking.Id, booking.ResourceName,
+                TimeOnly.FromDateTime(start), TimeOnly.FromDateTime(end), booking.Status);
+            return (Date: DateOnly.FromDateTime(start), Row: row);
+        }).ToLookup(item => item.Date, item => item.Row);
+
+        Days = Enumerable.Range(0, DayCount)
+            .Select(WeekStart.AddDays)
+            .Select(date => new CalendarDay(date, byDay[date].ToList()))
+            .ToList();
     }
 }
 

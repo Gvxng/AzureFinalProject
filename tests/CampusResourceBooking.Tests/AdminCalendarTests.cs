@@ -90,6 +90,17 @@ public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<C
         Assert.Equal("Expired", Assert.Single(week!).Status);
     }
 
+    [Fact]
+    public async Task TorontoSundayEveningIsIncludedEvenWhenItStartsOnMondayUtc()
+    {
+        using var admin = await api.CreateSignedInClientAsync(AdminIndex);
+
+        var week = await admin.GetFromJsonAsync<List<BookingResponse>>(
+            "/api/admin/calendar?from=2030-02-25&to=2030-03-04");
+
+        Assert.Equal(9006, Assert.Single(week!).Id);
+    }
+
     [Theory]
     [InlineData("2031-01-06", "2031-01-13")]
     [InlineData("1919-03-31", "1919-04-07")]
