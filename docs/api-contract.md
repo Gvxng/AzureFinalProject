@@ -31,7 +31,7 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 | `GET /api/admin/bookings/{id}` | Admin | Returns `200` with the booking, its effective status, and `ownerId`. Use this to check the outcome after an interrupted decision. |
 | `POST /api/admin/bookings/{id}/approve` | Admin | Takes no request body. Returns `200` with the Approved booking response. An overlap with an Approved booking returns `409` and preserves Pending. |
 | `POST /api/admin/bookings/{id}/reject` | Admin | Takes no request body. Returns `200` with the Rejected booking response. |
-| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. |
+| `GET /api/admin/calendar` | Admin | Requires `from` and `to` as query parameters. Returns `200` with an array of booking responses whose intervals intersect the date range, including booking history for retired resources. Bookings are ordered by start and then ID, and each status is the effective status. Returns `400` with a `from` or `to` validation error when a date is missing or not `YYYY-MM-DD`, when `to` is not after `from`, or when the range exceeds 31 days. A Member receives `403`. |
 
 ## Shared payloads
 

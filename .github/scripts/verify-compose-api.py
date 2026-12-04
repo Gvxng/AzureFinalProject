@@ -269,6 +269,31 @@ def verify_runtime_permissions(member, admin):
         subprocess.run(["docker", "stop", container_id], check=True, timeout=30)
 
 
+def verify_calendar(member, admin):
+    # The Admin calendar returns every booking that intersects the Toronto week, in start order.
+    day = datetime.date.fromisoformat(BOOKING_DATE)
+    monday = day - datetime.timedelta(days=day.weekday())
+    next_monday = monday + datetime.timedelta(days=7)
+    path = f"/api/admin/calendar?from={monday}&to={next_monday}"
+    request(path, 403, token=member)
+    week = request(path, 200, token=admin)
+
+    # SQL Server computes the same Toronto boundaries independently of the API code.
+    expected = sql(f"""
+        SELECT Id FROM Bookings
+        WHERE StartUtc < (CAST('{next_monday}' AS datetime2) AT TIME ZONE 'Eastern Standard Time')
+            AND EndUtc > (CAST('{monday}' AS datetime2) AT TIME ZONE 'Eastern Standard Time')
+        ORDER BY StartUtc, Id;
+    """).split()
+    assert [str(booking["id"]) for booking in week] == expected, (week, expected)
+    assert any(booking["status"] == "Approved" for booking in week)
+    assert "Study Room 1" in {booking["resourceName"] for booking in week}, "Retired resource history is missing."
+    assert all(booking["startUtc"].endswith("Z") for booking in week)
+    assert request("/api/admin/calendar?from=2001-01-01&to=2001-01-08", 200, token=admin) == []
+    assert "to" in request(f"/api/admin/calendar?from={next_monday}&to={monday}", 400, token=admin)["errors"]
+    print(f"Admin calendar returned {len(week)} bookings for the Toronto week of {monday}.")
+
+
 def main():
     member_one = sign_in("MEMBER_1")
     token = member_one["accessToken"]
@@ -337,6 +362,7 @@ def main():
     verify_review(token, other_token, admin_token)
     verify_review_deadlock(token, admin_token)
     verify_runtime_permissions(token, admin_token)
+    verify_calendar(token, admin_token)
     print("Booking checks passed against SQL Server.")
 
 

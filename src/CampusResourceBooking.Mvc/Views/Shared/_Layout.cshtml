@@ -18,6 +18,7 @@
                 @if (User.IsInRole("Admin"))
                 {
                     <a asp-controller="AdminBookings" asp-action="Index">Review bookings</a>
+                    <a asp-controller="AdminCalendar" asp-action="Index">Weekly calendar</a>
                     <a asp-controller="Account" asp-action="Admin">Admin access</a>
                 }
                 <form asp-controller="Account" asp-action="Logout" method="post">

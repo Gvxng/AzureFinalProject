@@ -99,6 +99,11 @@ jobs:
           grep -F 'Pending' <<< "$history" > /dev/null
           submit_form | grep -F 'A matching request is already pending.' > /dev/null
 
+          # The Admin weekly calendar shows that request and the approved reservations in Toronto time.
+          calendar=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Admin.cookies" "$mvc_url/AdminCalendar?week=$booking_date")
+          grep -F 'Study Room 4' <<< "$calendar" > /dev/null
+          grep -F 'Approved (Reserved)' <<< "$calendar" > /dev/null
+
           python3 .github/scripts/verify-compose-api.py --sql-outage
 
   deploy:

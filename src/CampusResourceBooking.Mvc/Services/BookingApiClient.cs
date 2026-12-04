@@ -70,6 +70,13 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         int id, CancellationToken cancellationToken) =>
         GetJsonAsync<BookingSummary>($"/api/admin/bookings/{id}", cancellationToken);
 
+    // Admin: GET /api/admin/calendar with an inclusive from date and an exclusive to date (Toronto).
+    public Task<(HttpStatusCode Status, List<BookingSummary>? Bookings)> GetCalendarAsync(
+        DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        GetJsonAsync<List<BookingSummary>>(
+            FormattableString.Invariant($"/api/admin/calendar?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}"),
+            cancellationToken);
+
     public Task<(HttpStatusCode Status, BookingProblem? Problem)> ApproveBookingAsync(
         int id, CancellationToken cancellationToken) =>
         ReviewBookingAsync($"/api/admin/bookings/{id}/approve", cancellationToken);
