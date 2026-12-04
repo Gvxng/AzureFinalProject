@@ -2,6 +2,11 @@
 
 <h1>@Model.Name</h1>
 
+@if (TempData["ResourceMessage"] is string message)
+{
+    <p role="status">@message</p>
+}
+
 <dl>
     <dt>Category</dt>
     <dd>@Model.Category.Name</dd>
@@ -10,5 +15,10 @@
 </dl>
 
 <p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Id">Request this resource</a></p>
+
+@if (User.IsInRole("Admin"))
+{
+    <p><a asp-controller="AdminResources" asp-action="Edit" asp-route-id="@Model.Id">Edit this resource</a></p>
+}
 
 <p><a asp-action="Index">Back to the catalog</a></p>

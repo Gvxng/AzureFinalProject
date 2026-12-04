@@ -35,6 +35,42 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
     public Task<HttpStatusCode> CheckAdminAccessAsync(CancellationToken cancellationToken) =>
         CheckAccessAsync("/api/auth/admin", cancellationToken);
 
+    // Admin: POST /api/admin/resources returns 201 with the created resource detail.
+    public Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> CreateResourceAsync(
+        ResourceForm form, CancellationToken cancellationToken) =>
+        WriteResourceAsync(HttpMethod.Post, "/api/admin/resources", form, cancellationToken);
+
+    // Admin: PUT /api/admin/resources/{id} returns 200 with the updated resource detail.
+    public Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> UpdateResourceAsync(
+        int id, ResourceForm form, CancellationToken cancellationToken) =>
+        WriteResourceAsync(HttpMethod.Put, $"/api/admin/resources/{id}", form, cancellationToken);
+
+    private async Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> WriteResourceAsync(
+        HttpMethod method, string path, ResourceForm form, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = JsonContent.Create(new { form.Name, form.CategoryId, Description = form.Description ?? "" })
+        };
+        using var response = await SendWithTokenAsync(request, cancellationToken);
+        var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
+        try
+        {
+            return status switch
+            {
+                HttpStatusCode.OK or HttpStatusCode.Created =>
+                    (status, await response!.Content.ReadFromJsonAsync<ResourceDetail>(cancellationToken), null),
+                HttpStatusCode.BadRequest or HttpStatusCode.Conflict =>
+                    (status, null, await response!.Content.ReadFromJsonAsync<ApiProblem>(cancellationToken)),
+                _ => (status, null, null)
+            };
+        }
+        catch (JsonException)
+        {
+            return (HttpStatusCode.ServiceUnavailable, null, null);
+        }
+    }
+
     public Task<(HttpStatusCode Status, List<ResourceSummary>? Resources)> GetResourcesAsync(
         string? search, int? category, CancellationToken cancellationToken)
     {

@@ -72,6 +72,44 @@ def verify_catalog(token):
     print("Repeat initialization preserved catalog edits and retirement.")
 
 
+def write_resource(method, path, expected, token, body):
+    # Small PUT/POST helper for the Admin resource checks.
+    message = urllib.request.Request(API_URL + path, data=json.dumps(body).encode(), method=method,
+                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        response = urllib.request.urlopen(message, timeout=25)
+    except urllib.error.HTTPError as failure:
+        response = failure
+    with response:
+        assert response.status == expected, f"{method} {path}: expected {expected}, got {response.status}"
+        return json.load(response)
+
+
+def verify_admin_resources(member_token):
+    # Admins create and edit resources in SQL Server. Members receive 403 and change nothing.
+    admin_token = sign_in("ADMIN_1")["accessToken"]
+    body = {"name": "Media Lab C-130", "categoryId": 3, "description": "Twelve editing stations."}
+    write_resource("POST", "/api/admin/resources", 403, member_token, body)
+    invalid = write_resource("POST", "/api/admin/resources", 400, admin_token, body | {"categoryId": 99})
+    assert list(invalid["errors"]) == ["categoryId"], invalid
+
+    created = write_resource("POST", "/api/admin/resources", 201, admin_token, body)
+    path = f"/api/admin/resources/{created['id']}"
+    assert request(f"/api/resources/{created['id']}", 200, token=member_token) == created
+
+    edited = {"name": "Media Lab C-131", "categoryId": 3, "description": "Fourteen editing stations."}
+    write_resource("PUT", path, 403, member_token, edited | {"name": "Member edit"})
+    updated = write_resource("PUT", path, 200, admin_token, edited)
+    assert updated == {"id": created["id"], "name": "Media Lab C-131",
+                       "category": {"id": 3, "name": "Lab"}, "description": "Fourteen editing stations."}
+    assert request(f"/api/resources/{created['id']}", 200, token=member_token) == updated
+    assert [item["id"] for item in request("/api/resources?search=media&category=3", 200, token=member_token)] \
+        == [created["id"]]
+    assert sql(f"SELECT CONCAT(Name, '|', CategoryId, '|', IsRetired) FROM Resources WHERE Id = {created['id']};") \
+        == "Media Lab C-131|3|0"
+    print("Admin resource creation and editing persisted in SQL Server.")
+
+
 def booking_payload(resource_id, start="09:00", end="09:30"):
     return {"resourceId": resource_id, "date": BOOKING_DATE, "startTime": start, "endTime": end}
 
@@ -107,6 +145,7 @@ def main():
     member_one = sign_in("MEMBER_1")
     token = member_one["accessToken"]
     verify_catalog(token)
+    verify_admin_resources(token)
     member_two = sign_in("MEMBER_2")
     other_token = member_two["accessToken"]
     admin_token = sign_in("ADMIN_1")["accessToken"]

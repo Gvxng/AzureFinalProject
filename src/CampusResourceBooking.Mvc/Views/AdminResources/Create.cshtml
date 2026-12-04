@@ -1,0 +1,10 @@
+@model CampusResourceBooking.Mvc.Models.ResourceForm
+
+<h1>Add a resource</h1>
+
+<form asp-action="Create" method="post">
+    <partial name="_ResourceFields" model="Model" />
+    <button type="submit">Create resource</button>
+</form>
+
+<p><a asp-controller="Resources" asp-action="Index">Back to the catalog</a></p>
