@@ -41,7 +41,8 @@ public sealed class IdentityInitializerTests(AuthApiFactory api) : IClassFixture
         var userWithoutRole = await users.FindByEmailAsync(api.Accounts[0].Email);
         Assert.NotNull(userWithoutRole);
         Assert.True((await users.RemoveFromRoleAsync(userWithoutRole, "Member")).Succeeded);
-        var initializer = new IdentityInitializer(roles, users, Options.Create(changedConfiguration));
+        var initializer = new IdentityInitializer(roles, users, Options.Create(changedConfiguration),
+            scope.ServiceProvider.GetRequiredService<BookingDbContext>());
 
         await initializer.InitializeAsync();
         await initializer.InitializeAsync();
@@ -65,7 +66,8 @@ public sealed class IdentityInitializerTests(AuthApiFactory api) : IClassFixture
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var badAccount = new SeedAccount { Email = "new-admin@example.test", Role = "Admin", Password = "weak" };
         var configuration = Options.Create(new IdentitySeedOptions { Users = [.. api.Accounts.Take(3), badAccount] });
-        var initializer = new IdentityInitializer(roles, users, configuration);
+        var initializer = new IdentityInitializer(roles, users, configuration,
+            scope.ServiceProvider.GetRequiredService<BookingDbContext>());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(initializer.InitializeAsync);
 
@@ -94,7 +96,8 @@ public sealed class IdentityInitializerTests(AuthApiFactory api) : IClassFixture
                 api.Accounts[3]
             ]
         });
-        var initializer = new IdentityInitializer(roles, users, configuration);
+        var initializer = new IdentityInitializer(roles, users, configuration,
+            scope.ServiceProvider.GetRequiredService<BookingDbContext>());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(initializer.InitializeAsync);
 

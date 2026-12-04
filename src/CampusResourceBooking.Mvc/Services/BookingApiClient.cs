@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -7,15 +8,23 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace CampusResourceBooking.Mvc.Services;
 
-public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor httpContext)
+public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor httpContext, ILogger<BookingApiClient> logger)
 {
     public const string AccessTokenName = "access_token";
 
-    public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
+    public async Task<(bool IsReady, string? BuildId)> GetReadinessAsync(CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/health/ready");
         using var response = await SendAsync(request, cancellationToken);
-        return response?.IsSuccessStatusCode == true;
+        if (response?.IsSuccessStatusCode != true)
+        {
+            return (false, null);
+        }
+
+        var buildId = response.Headers.TryGetValues("X-Booking-Build", out var values)
+            ? values.FirstOrDefault()
+            : null;
+        return (true, buildId);
     }
 
     public async Task<(HttpStatusCode Status, TokenResponse? Token)> SignInAsync(
@@ -34,6 +43,51 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
     public Task<HttpStatusCode> CheckAdminAccessAsync(CancellationToken cancellationToken) =>
         CheckAccessAsync("/api/auth/admin", cancellationToken);
+
+    // Admin: POST /api/admin/resources returns 201 with the created resource detail.
+    public Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> CreateResourceAsync(
+        ResourceForm form, CancellationToken cancellationToken) =>
+        WriteResourceAsync(HttpMethod.Post, "/api/admin/resources", form, cancellationToken);
+
+    // Admin: PUT /api/admin/resources/{id} returns 200 with the updated resource detail.
+    public Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> UpdateResourceAsync(
+        int id, ResourceForm form, CancellationToken cancellationToken) =>
+        WriteResourceAsync(HttpMethod.Put, $"/api/admin/resources/{id}", form, cancellationToken);
+
+    private async Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> WriteResourceAsync(
+        HttpMethod method, string path, ResourceForm form, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = JsonContent.Create(new { form.Name, form.CategoryId, Description = form.Description ?? "" })
+        };
+        using var response = await SendWithTokenAsync(request, cancellationToken);
+        var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
+        var operation = method == HttpMethod.Post ? "Create" : "Edit";
+        try
+        {
+            (HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem) outcome = status switch
+            {
+                HttpStatusCode.OK or HttpStatusCode.Created =>
+                    (status, await response!.Content.ReadFromJsonAsync<ResourceDetail>(cancellationToken), null),
+                HttpStatusCode.BadRequest or HttpStatusCode.Conflict =>
+                    (status, null, await response!.Content.ReadFromJsonAsync<ApiProblem>(cancellationToken)),
+                _ => (status, null, null)
+            };
+            LogResourceOutcome(operation, UpstreamOutcome(response), outcome.Resource?.Id ?? form.Id, status);
+            return outcome;
+        }
+        catch (JsonException)
+        {
+            LogResourceOutcome(operation, "InvalidResponse", form.Id, HttpStatusCode.ServiceUnavailable);
+            return (HttpStatusCode.ServiceUnavailable, null, null);
+        }
+    }
+
+    private void LogResourceOutcome(string operation, string outcome, int? id, HttpStatusCode status) =>
+        logger.Log((int)status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Resource operation {ResourceOperation} returned {ResourceOutcome} for resource {ResourceId}.",
+            operation, outcome, id);
 
     public Task<(HttpStatusCode Status, List<ResourceSummary>? Resources)> GetResourcesAsync(
         string? search, int? category, CancellationToken cancellationToken)
@@ -79,18 +133,22 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
     public Task<(HttpStatusCode Status, BookingProblem? Problem)> ApproveBookingAsync(
         int id, CancellationToken cancellationToken) =>
-        ReviewBookingAsync($"/api/admin/bookings/{id}/approve", cancellationToken);
+        ReviewBookingAsync($"/api/admin/bookings/{id}/approve", "Approve", id, cancellationToken);
 
     public Task<(HttpStatusCode Status, BookingProblem? Problem)> RejectBookingAsync(
         int id, CancellationToken cancellationToken) =>
-        ReviewBookingAsync($"/api/admin/bookings/{id}/reject", cancellationToken);
+        ReviewBookingAsync($"/api/admin/bookings/{id}/reject", "Reject", id, cancellationToken);
 
     private async Task<(HttpStatusCode Status, BookingProblem? Problem)> ReviewBookingAsync(
-        string path, CancellationToken cancellationToken)
+        string path, string operation, int id, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
         using var response = await SendWithTokenAsync(request, cancellationToken);
-        return await ReadBookingProblemAsync(response, cancellationToken);
+        var result = await ReadBookingProblemAsync(response, cancellationToken);
+        logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for booking {BookingId}.",
+            operation, UpstreamOutcome(response), id);
+        return result;
     }
 
     public async Task<(HttpStatusCode Status, BookingProblem? Problem)> RequestBookingAsync(
@@ -101,8 +159,16 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
             Content = JsonContent.Create(new { form.ResourceId, form.Date, form.StartTime, form.EndTime })
         };
         using var response = await SendWithTokenAsync(request, cancellationToken);
-        return await ReadBookingProblemAsync(response, cancellationToken);
+        var result = await ReadBookingProblemAsync(response, cancellationToken);
+        logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for resource {ResourceId}.",
+            "Request", UpstreamOutcome(response), form.ResourceId);
+        return result;
     }
+
+    private static string UpstreamOutcome(HttpResponseMessage? response) => response is null
+        ? "UpstreamUnavailable"
+        : ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
 
     private static async Task<(HttpStatusCode Status, BookingProblem? Problem)> ReadBookingProblemAsync(
         HttpResponseMessage? response, CancellationToken cancellationToken)

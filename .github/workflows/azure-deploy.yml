@@ -34,6 +34,8 @@ jobs:
           dotnet test CampusResourceBooking.slnx --configuration Release --no-build
 
       - name: Verify MVC, API, and SQL Server together
+        env:
+          BOOKING_BUILD_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 24)"
           export MSSQL_SA_PASSWORD
@@ -59,6 +61,13 @@ jobs:
           mvc_curl=(curl --fail --silent --show-error --cacert "$RUNNER_TEMP/booking-mvc.crt")
           "${mvc_curl[@]}" --retry 12 --retry-delay 5 --retry-all-errors --max-time 10 "$mvc_url/" \
             | grep -F 'Booking API and database are ready.' > /dev/null
+
+          bash .github/scripts/check-release.sh http://localhost:5081/health/ready "$BOOKING_BUILD_ID" 1 api
+          bash .github/scripts/check-release.sh "$mvc_url/" "$BOOKING_BUILD_ID" 1 mvc --cacert "$RUNNER_TEMP/booking-mvc.crt"
+          if bash .github/scripts/check-release.sh http://localhost:5081/health/ready wrong-build 1 api >/dev/null 2>&1; then
+            echo '::error::The release check accepted the wrong build.'
+            exit 1
+          fi
 
           verify_sign_in() {
             local role="$1" email="$2" password="$3" html token status
@@ -104,7 +113,30 @@ jobs:
           grep -F 'Study Room 4' <<< "$calendar" > /dev/null
           grep -F 'Approved (Reserved)' <<< "$calendar" > /dev/null
 
+          docker compose logs --no-color api mvc > "$RUNNER_TEMP/booking-operations.log"
+          for event in 'Request returned Created' 'Request returned ValidationFailed' \
+            'Approve returned Reviewed' 'Reject returned Reviewed' \
+            'Approve returned Retry' 'Request returned 201' 'Request returned 409'; do
+            grep -F "Booking operation $event" "$RUNNER_TEMP/booking-operations.log"
+          done
+
           python3 .github/scripts/verify-compose-api.py --sql-outage
+
+      - name: Save the tested images for deployment
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AZURE_CLIENT_ID != ''
+        run: |
+          docker save campus-resource-booking-api:dev campus-resource-booking-mvc:dev \
+            | gzip -1 > "$RUNNER_TEMP/booking-images.tar.gz"
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AZURE_CLIENT_ID != ''
+        with:
+          name: tested-booking-images
+          path: ${{ runner.temp }}/booking-images.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
 
   deploy:
     name: Deploy to Azure App Service
@@ -113,7 +145,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' &&
       vars.AZURE_SUBSCRIPTION_ID != '' && vars.AZURE_RESOURCE_GROUP != '' &&
-      vars.AZURE_ACR_NAME != '' && vars.AZURE_API_APP_NAME != '' && vars.AZURE_MVC_APP_NAME != ''
+      vars.AZURE_ACR_NAME != '' && vars.AZURE_API_APP_NAME != '' && vars.AZURE_MVC_APP_NAME != '' &&
+      vars.AZURE_SQL_SERVER_NAME != ''
     runs-on: ${{ vars.AZURE_DEPLOY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     concurrency:
@@ -129,6 +162,7 @@ jobs:
       ACR_RESOURCE_GROUP: ${{ vars.AZURE_ACR_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}
       API_APP: ${{ vars.AZURE_API_APP_NAME }}
       MVC_APP: ${{ vars.AZURE_MVC_APP_NAME }}
+      SQL_SERVER: ${{ vars.AZURE_SQL_SERVER_NAME }}
       IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Verify the deployment targets the current main branch
@@ -150,10 +184,6 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
       - name: Sign in to Azure with OpenID Connect
         uses: azure/login@v2
         with:
@@ -161,15 +191,39 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-booking-images
+          path: ${{ runner.temp }}
+
       - name: Publish the API and MVC images
         id: images
         run: |
           registry=$(az acr show --name "$ACR_NAME" --resource-group "$ACR_RESOURCE_GROUP" \
             --query loginServer --output tsv)
           az acr login --name "$ACR_NAME" --resource-group "$ACR_RESOURCE_GROUP"
+          docker load --input "$RUNNER_TEMP/booking-images.tar.gz"
+          image_build_id() {
+            docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$1"
+          }
+
+          build_id=$(image_build_id campus-resource-booking-api:dev)
+          build_prefix="$GITHUB_SHA-$GITHUB_RUN_ID-"
+          build_attempt=${build_id#"$build_prefix"}
+          if [[ "$build_id" != "$build_prefix"* || ! "$build_attempt" =~ ^[1-9][0-9]*$ ||
+              "$build_id" != "$(image_build_id campus-resource-booking-mvc:dev)" ]]; then
+            echo '::error::The archive must contain matching tested images from this workflow run.'
+            exit 1
+          fi
+          echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
+
           for service in api mvc; do
             image="$registry/campus-resource-booking-$service:$IMAGE_TAG"
-            docker build --platform linux/amd64 --tag "$image" "src/CampusResourceBooking.${service^}"
+            docker tag "campus-resource-booking-$service:dev" "$image"
             docker push "$image"
             echo "$service=$image" >> "$GITHUB_OUTPUT"
           done
@@ -178,12 +232,44 @@ jobs:
         env:
           ConnectionStrings__BookingDatabase: ${{ secrets.AZURE_SQL_MIGRATION_CONNECTION_STRING }}
           API_IMAGE: ${{ steps.images.outputs.api }}
-        run: docker run --rm --env ConnectionStrings__BookingDatabase "$API_IMAGE" --migrate
+        run: |
+          runner_ip=$(curl --fail --silent --show-error --max-time 15 https://api.ipify.org)
+          if ! [[ "$runner_ip" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]]; then
+            echo '::error::Could not determine the deployment runner IPv4 address.'
+            exit 1
+          fi
+          firewall_rule="github-migration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          migration_log=$(mktemp)
+
+          cleanup_firewall() {
+            rm -f "$migration_log"
+            az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" \
+              --server "$SQL_SERVER" --name "$firewall_rule" --only-show-errors --output none ||
+              { echo "::error::Remove the temporary Azure SQL firewall rule $firewall_rule."; exit 1; }
+          }
+          trap cleanup_firewall EXIT
+          az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "$firewall_rule" --start-ip-address "$runner_ip" --end-ip-address "$runner_ip" \
+            --only-show-errors --output none
+
+          # Allow for firewall propagation and an Azure SQL resume.
+          for attempt in {1..16}; do
+            if docker run --rm --env ConnectionStrings__BookingDatabase "$API_IMAGE" --migrate > "$migration_log" 2>&1; then
+              cat "$migration_log"
+              break
+            fi
+            cat "$migration_log" >&2
+            if (( attempt == 16 )) || ! grep -Eq 'Error Number:(40613|40615)(,|$)' "$migration_log"; then
+              exit 1
+            fi
+            sleep 20
+          done
 
       - name: Deploy the API and MVC and verify both endpoints
         env:
           API_IMAGE: ${{ steps.images.outputs.api }}
           MVC_IMAGE: ${{ steps.images.outputs.mvc }}
+          EXPECTED_BUILD_ID: ${{ steps.images.outputs.build_id }}
         run: |
           deploy_image() {
             local app="$1" image="$2" mode container
@@ -212,11 +298,10 @@ jobs:
             local host
             host=$(az webapp show --name "$1" --resource-group "$RESOURCE_GROUP" \
               --query defaultHostName --output tsv)
-            curl --fail --silent --show-error --retry 24 --retry-delay 10 --retry-all-errors --max-time 10 \
-              "https://$host$2"
+            bash .github/scripts/check-release.sh "https://$host$2" "$EXPECTED_BUILD_ID" 24 "$3"
           }
 
           deploy_image "$API_APP" "$API_IMAGE"
-          smoke_check "$API_APP" /health/ready | jq -e '.status == "ready"'
+          smoke_check "$API_APP" /health/ready api
           deploy_image "$MVC_APP" "$MVC_IMAGE"
-          smoke_check "$MVC_APP" / | grep -F 'Booking API and database are ready.' > /dev/null
+          smoke_check "$MVC_APP" / mvc

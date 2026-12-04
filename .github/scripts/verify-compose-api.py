@@ -1,7 +1,7 @@
 """Verify the API against the disposable Compose stack created by CI."""
 import argparse
 import concurrent.futures
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import datetime
 import json
 import os
@@ -40,24 +40,24 @@ def request(path, expected, **kwargs):
     return payload
 
 
-def sign_in(account):
-    return request("/api/auth/token", 200, body={
+def sign_in(account, base_url=API_URL):
+    return request("/api/auth/token", 200, base_url=base_url, body={
         "email": os.environ[f"BOOKING_{account}_EMAIL"],
         "password": os.environ[f"BOOKING_{account}_PASSWORD"],
     })
 
 
-def sql_command(query):
+def sql_command(query, database="CampusResourceBooking"):
     return [
         "docker", "compose", "exec", "-T", "sql", "sh", "-c",
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd '
-        '-S localhost -U sa -C -b -h -1 -W -d CampusResourceBooking -Q "SET NOCOUNT ON; $1"',
-        "sh", query,
+        '-S localhost -U sa -C -b -h -1 -W -d "$2" -Q "SET NOCOUNT ON; $1"',
+        "sh", query, database,
     ]
 
 
-def sql(query):
-    return subprocess.check_output(sql_command(query), text=True, timeout=15).strip()
+def sql(query, database="CampusResourceBooking"):
+    return subprocess.check_output(sql_command(query, database), text=True, timeout=15).strip()
 
 
 def verify_catalog(token):
@@ -74,6 +74,32 @@ def verify_catalog(token):
     print("Repeat initialization preserved catalog edits and retirement.")
 
 
+def verify_admin_resources(member, admin, base_url):
+    # Exercise writes against the API that uses the deployment-style SQL account.
+    route = "/api/admin/resources"
+    body = {"name": "Media Lab C-130", "categoryId": 3, "description": "Twelve editing stations."}
+    request(route, 403, token=member, body=body, base_url=base_url)
+    invalid = request(route, 400, token=admin, body=body | {"categoryId": 99}, base_url=base_url)
+    assert list(invalid["errors"]) == ["categoryId"], invalid
+
+    created = request(route, 201, token=admin, body=body, base_url=base_url)
+    path = f"{route}/{created['id']}"
+    details = f"/api/resources/{created['id']}"
+    assert request(details, 200, token=member, base_url=base_url) == created
+
+    edited = {"name": "Media Lab C-131", "categoryId": 3, "description": "Fourteen editing stations."}
+    request(path, 403, token=member, body=edited | {"name": "Member edit"}, method="PUT", base_url=base_url)
+    updated = request(path, 200, token=admin, body=edited, method="PUT", base_url=base_url)
+    assert updated == {"id": created["id"], "name": edited["name"],
+                       "category": {"id": 3, "name": "Lab"}, "description": edited["description"]}
+    assert request(details, 200, token=member, base_url=base_url) == updated
+    assert [item["id"] for item in request("/api/resources?search=media&category=3", 200,
+                                          token=member, base_url=base_url)] == [created["id"]]
+    stored = sql(f"SELECT CONCAT(Name, '|', CategoryId, '|', IsRetired) FROM Resources WHERE Id = {created['id']};")
+    assert stored == "Media Lab C-131|3|0", stored
+    print("Admin resource creation and editing passed with the restricted SQL runtime account.")
+
+
 def booking_payload(resource_id, start="09:00", end="09:30"):
     return {"resourceId": resource_id, "date": BOOKING_DATE, "startTime": start, "endTime": end}
 
@@ -83,8 +109,7 @@ def create(token, payload, expected):
 
 
 @contextmanager
-def hold_resource_lock(resource_id):
-    key = f"CampusResourceBooking:Resource:{resource_id}"
+def hold_application_lock(key, database="CampusResourceBooking"):
     with subprocess.Popen(sql_command(f"""
         BEGIN TRANSACTION;
         DECLARE @result int;
@@ -93,9 +118,9 @@ def hold_resource_lock(resource_id):
         IF @result < 0 THROW 50000, 'Could not hold fixture lock.', 1;
         WAITFOR DELAY '00:00:16';
         ROLLBACK TRANSACTION;
-    """)) as lock_session:
+    """, database)) as lock_session:
         deadline = time.monotonic() + 8
-        while sql(f"SELECT APPLOCK_TEST('public', N'{key}', 'Exclusive', 'Session');") != "0":
+        while sql(f"SELECT APPLOCK_TEST('public', N'{key}', 'Exclusive', 'Session');", database) != "0":
             assert lock_session.poll() is None and time.monotonic() < deadline, "Fixture lock did not start."
             time.sleep(0.1)
         yield
@@ -104,7 +129,7 @@ def hold_resource_lock(resource_id):
 
 
 def verify_lock_timeout(token):
-    with hold_resource_lock(11):
+    with hold_application_lock("CampusResourceBooking:Resource:11"):
         result = create(token, booking_payload(11), 503)
         assert result["retryable"] is True
 
@@ -186,7 +211,7 @@ def verify_review(member, other_member, admin):
 
     pending = next(booking for booking in (first, second) if booking["id"] != approved["id"])
     route = f"/api/admin/bookings/{pending['id']}"
-    with hold_resource_lock(resource_id):
+    with hold_application_lock(f"CampusResourceBooking:Resource:{resource_id}"):
         for action in ("approve", "reject"):
             retry = request(route + "/" + action, 503, token=admin, method="POST")
             assert retry["retryable"] is True
@@ -220,7 +245,7 @@ def verify_review(member, other_member, admin):
 
 
 def verify_runtime_permissions(member, admin):
-    # Give a disposable SQL login the same least-privilege booking grants as the Azure runtime.
+    # Give the disposable SQL login the Azure runtime's catalog and booking grants.
     password = "Aa1!" + secrets.token_hex(24)
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::add-mask::{password}", flush=True)
@@ -229,7 +254,8 @@ def verify_runtime_permissions(member, admin):
         CREATE USER [booking_runtime_fixture] FOR LOGIN [booking_runtime_fixture];
         GRANT SELECT ON OBJECT::dbo.[__EFMigrationsHistory] TO [booking_runtime_fixture];
         GRANT SELECT ON OBJECT::dbo.ResourceCategories TO [booking_runtime_fixture];
-        GRANT SELECT ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
+        GRANT SELECT, INSERT ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
+        GRANT UPDATE (Name, CategoryId, Description) ON OBJECT::dbo.Resources TO [booking_runtime_fixture];
         GRANT SELECT, INSERT ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
         GRANT UPDATE (Status) ON OBJECT::dbo.Bookings TO [booking_runtime_fixture];
     """)
@@ -239,32 +265,28 @@ def verify_runtime_permissions(member, admin):
         ConnectionStrings__BookingDatabase="Server=sql,1433;Database=CampusResourceBooking;"
         "User Id=booking_runtime_fixture;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5",
         BookingDatabase__LocalPassword=password)
-    container_id = subprocess.check_output([
-        "docker", "compose", "run", "--detach", "--rm", "--no-deps", "--publish", "127.0.0.1::8080",
-        "--env", "ConnectionStrings__BookingDatabase", "--env", "BookingDatabase__LocalPassword", "api",
-    ], env=runtime_env, text=True, timeout=60).strip()
-    try:
-        address = subprocess.check_output(
-            ["docker", "port", container_id, "8080/tcp"], text=True, timeout=15).strip()
-        runtime_url = "http://" + address
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                with urllib.request.urlopen(runtime_url + "/health/ready", timeout=2) as response:
-                    assert json.load(response)["status"] == "ready"
-                    break
-            except OSError as error:
-                if time.monotonic() >= deadline:
-                    subprocess.run(["docker", "logs", "--tail", "30", container_id], check=False, timeout=10)
-                    raise AssertionError("The restricted API did not become ready.") from error
-                time.sleep(0.5)
-
+    with run_api(runtime_env, ("ConnectionStrings__BookingDatabase", "BookingDatabase__LocalPassword")) as (runtime_url, container_id):
+        wait_until_ready(runtime_url, container_id)
+        verify_admin_resources(member, admin, runtime_url)
         approved = request(f"/api/admin/bookings/{approve_id}/approve", 200,
                            token=admin, method="POST", base_url=runtime_url)
         rejected = request(f"/api/admin/bookings/{reject_id}/reject", 200,
                            token=admin, method="POST", base_url=runtime_url)
         assert approved["status"] == "Approved" and rejected["status"] == "Rejected"
         print("Approval and rejection passed using a SQL login with column-level UPDATE on Bookings.Status.")
+
+
+@contextmanager
+def run_api(environment, overrides):
+    environment_args = [argument for variable in overrides for argument in ("--env", variable)]
+    container_id = subprocess.check_output([
+        "docker", "compose", "run", "--detach", "--rm", "--no-deps", "--publish", "127.0.0.1::8080",
+        *environment_args, "api",
+    ], env=environment, text=True, timeout=60).strip()
+    try:
+        address = subprocess.check_output(
+            ["docker", "port", container_id, "8080/tcp"], text=True, timeout=15).strip()
+        yield "http://" + address, container_id
     finally:
         subprocess.run(["docker", "stop", container_id], check=True, timeout=30)
 
@@ -292,6 +314,70 @@ def verify_calendar(member, admin):
     assert request("/api/admin/calendar?from=2001-01-01&to=2001-01-08", 200, token=admin) == []
     assert "to" in request(f"/api/admin/calendar?from={next_monday}&to={monday}", 400, token=admin)["errors"]
     print(f"Admin calendar returned {len(week)} bookings for the Toronto week of {monday}.")
+
+
+def wait_until_ready(url, container_id, timeout=60):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with urllib.request.urlopen(url + "/health/ready", timeout=2) as response:
+                assert json.load(response)["status"] == "ready"
+                return
+        except OSError as error:
+            if time.monotonic() >= deadline:
+                subprocess.run(["docker", "logs", "--tail", "30", container_id], check=False, timeout=10)
+                raise AssertionError("The API did not become ready.") from error
+            time.sleep(0.5)
+
+
+def verify_concurrent_identity_startup():
+    database = "CampusBookingConcurrentStartup"
+    overrides = {
+        "ConnectionStrings__BookingDatabase": (
+            f"Server=sql,1433;Database={database};User Id=sa;"
+            "Encrypt=True;TrustServerCertificate=True;Connect Timeout=5"
+        ),
+        "IdentitySeed__RunAtStartup": "true",
+    }
+    for index, account in enumerate(("MEMBER_1", "MEMBER_2", "ADMIN_1", "ADMIN_2")):
+        prefix = f"IdentitySeed__Users__{index}__"
+        overrides[prefix + "Email"] = os.environ[f"BOOKING_{account}_EMAIL"]
+        overrides[prefix + "Password"] = os.environ[f"BOOKING_{account}_PASSWORD"]
+    environment = dict(os.environ, **overrides)
+    subprocess.run([
+        "docker", "compose", "run", "--rm", "--no-deps",
+        "--env", "ConnectionStrings__BookingDatabase", "api", "--migrate",
+    ], env=environment, check=True, timeout=90)
+    assert sql("SELECT COUNT(*) FROM dbo.AspNetUsers;", database) == "0"
+
+    # Start both APIs while the database still has no Identity users.
+    with ExitStack() as stack:
+        with hold_application_lock("CampusResourceBooking:IdentitySeed", database):
+            urls = [stack.enter_context(run_api(environment, overrides)) for _ in range(2)]
+            deadline = time.monotonic() + 10
+            while sql("""
+                SELECT COUNT(DISTINCT request_session_id)
+                FROM sys.dm_tran_locks
+                WHERE resource_database_id = DB_ID()
+                    AND resource_type = 'APPLICATION'
+                    AND request_status = 'WAIT';
+            """, database) != "2":
+                assert time.monotonic() < deadline, "Both API startup processes must wait on the Identity seed lock."
+                time.sleep(0.1)
+        for url, container_id in urls:
+            wait_until_ready(url, container_id)
+            for account, role in (("MEMBER_1", "Member"), ("ADMIN_1", "Admin")):
+                assert sign_in(account, url)["roles"] == [role]
+
+    assert sql("SELECT COUNT(*) FROM dbo.AspNetUsers;", database) == "4"
+    roles = sql("""
+        SELECT CONCAT(roles.Name, '|', COUNT(*))
+        FROM dbo.AspNetRoles AS roles
+        JOIN dbo.AspNetUserRoles AS assignments ON assignments.RoleId = roles.Id
+        GROUP BY roles.Name ORDER BY roles.Name;
+    """, database)
+    assert roles.splitlines() == ["Admin|2", "Member|2"]
+    print("Two API containers became ready on their first startup and seeded exactly two Members and two Admins.")
 
 
 def main():
@@ -363,6 +449,7 @@ def main():
     verify_review_deadlock(token, admin_token)
     verify_runtime_permissions(token, admin_token)
     verify_calendar(token, admin_token)
+    verify_concurrent_identity_startup()
     print("Booking checks passed against SQL Server.")
 
 

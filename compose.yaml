@@ -52,6 +52,8 @@ services:
     image: *api-image
     build:
       context: src/CampusResourceBooking.Api
+      args:
+        BOOKING_BUILD_ID: ${BOOKING_BUILD_ID:-local}
     environment:
       <<: *local-database
       Jwt__SigningKey: ${BOOKING_JWT_SIGNING_KEY:-}
@@ -81,6 +83,8 @@ services:
     image: *mvc-image
     build:
       context: src/CampusResourceBooking.Mvc
+      args:
+        BOOKING_BUILD_ID: ${BOOKING_BUILD_ID:-local}
     environment:
       BookingApi__BaseUrl: http://api:8080
       ASPNETCORE_HTTP_PORTS: ""

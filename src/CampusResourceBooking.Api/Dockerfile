@@ -3,9 +3,13 @@ WORKDIR /src
 COPY *.csproj ./
 RUN dotnet restore
 COPY . ./
-RUN dotnet publish --configuration Release --no-restore --output /out /p:UseAppHost=false
+ARG BOOKING_BUILD_ID=local
+RUN dotnet publish --configuration Release --no-restore --output /out /p:UseAppHost=false \
+    /p:InformationalVersion="$BOOKING_BUILD_ID" /p:IncludeSourceRevisionInInformationalVersion=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+ARG BOOKING_BUILD_ID=local
+LABEL org.opencontainers.image.version="$BOOKING_BUILD_ID"
 WORKDIR /app
 COPY --from=build /out ./
 EXPOSE 8080

@@ -1,10 +1,12 @@
 # Campus Resource Booking
 
+**[Open the live app on Azure](https://app-campus-booking-mvc-4a9f.azurewebsites.net/)**
+
 Campus Resource Booking is a web application for reserving campus classrooms, study rooms, computer labs, and equipment such as projectors and audiovisual kits.
 
 Members will be able to browse the catalog, check availability, request a time, and track or cancel their own bookings. Admins will manage the catalog, approve or reject requests, and view bookings on a weekly calendar. The booking rules allow back-to-back reservations and prevent overlapping approved bookings for the same resource.
 
-The current build runs MVC, WebAPI, and SQL Server together. Its home page checks API and database readiness. The MVC sign-in flow verifies configured Member and Admin accounts through the API and opens role-authorized pages. Signed-in users open **Catalog** to browse the 20 seeded resources, filter them by name and category, and view details.
+The current build runs MVC, WebAPI, and SQL Server together. Its home page checks API and database readiness. The MVC sign-in flow verifies configured Member and Admin accounts through the API and opens role-authorized pages. Signed-in users open **Catalog** to browse the 20 seeded resources, filter them by name and category, and view details. Admins use **Add a resource** in the catalog and **Edit this resource** on a details page. The changes appear in the catalog for every user.
 
 The catalog migration seeds eight classrooms, four study rooms, two labs, four projectors, and two audiovisual kits. Running `--initialize` again applies only pending migrations, so it keeps existing resources, their edits, and their retirement status.
 
