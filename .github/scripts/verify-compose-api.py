@@ -301,6 +301,16 @@ def verify_concurrent_identity_startup():
     with ExitStack() as stack:
         with hold_application_lock("CampusResourceBooking:IdentitySeed", database):
             urls = [stack.enter_context(run_api(environment, overrides)) for _ in range(2)]
+            deadline = time.monotonic() + 10
+            while sql("""
+                SELECT COUNT(DISTINCT request_session_id)
+                FROM sys.dm_tran_locks
+                WHERE resource_database_id = DB_ID()
+                    AND resource_type = 'APPLICATION'
+                    AND request_status = 'WAIT';
+            """, database) != "2":
+                assert time.monotonic() < deadline, "Both API startup processes must wait on the Identity seed lock."
+                time.sleep(0.1)
         for url, container_id in urls:
             wait_until_ready(url, container_id)
             for account, role in (("MEMBER_1", "Member"), ("ADMIN_1", "Admin")):
