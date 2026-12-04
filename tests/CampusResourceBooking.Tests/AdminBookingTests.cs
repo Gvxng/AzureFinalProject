@@ -105,16 +105,22 @@ public sealed class AdminBookingTests(AuthApiFactory api) : IClassFixture<AuthAp
         if (currentStatus is null)
         {
             Assert.Contains("/AdminBookings/Status/1", html);
+            Assert.Contains("?checkBookingId=1", html);
+            var recoveredQueue = await browser.GetStringAsync(response.Headers.Location);
+            Assert.Contains("/AdminBookings/Status/1", recoveredQueue);
         }
     }
 
     private sealed class ReviewFailureHandler(HttpMessageHandler inner, string? currentStatus) : DelegatingHandler(inner)
     {
+        private bool queueHasFailed;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (currentStatus is null && request.Method == HttpMethod.Get &&
+            if (currentStatus is null && !queueHasFailed && request.Method == HttpMethod.Get &&
                 request.RequestUri?.AbsolutePath == "/api/admin/bookings")
             {
+                queueHasFailed = true;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             }
 

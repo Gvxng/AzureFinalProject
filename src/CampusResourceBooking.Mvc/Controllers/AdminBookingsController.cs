@@ -12,18 +12,19 @@ namespace CampusResourceBooking.Mvc.Controllers;
 public sealed class AdminBookingsController(BookingApiClient bookingApi) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index([FromQuery] int? checkBookingId, CancellationToken cancellationToken)
     {
         var (status, bookings) = await bookingApi.GetPendingBookingsAsync(cancellationToken);
+        var queue = new AdminBookingQueue(bookings, checkBookingId is > 0 ? checkBookingId : null);
         if (status == HttpStatusCode.OK && bookings is not null)
         {
-            return View(bookings);
+            return View(queue);
         }
 
         if (IsUnavailable(status))
         {
             Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            return View();
+            return View(queue);
         }
 
         return await this.HandleApiFailureAsync(status);
@@ -85,11 +86,8 @@ public sealed class AdminBookingsController(BookingApiClient bookingApi) : Contr
 
     private static bool IsUnavailable(HttpStatusCode status) => (int)status >= 500;
 
-    private IActionResult ReviewUnavailable(int id)
-    {
-        TempData["ReviewBookingId"] = id;
-        return ShowMessage("Booking review is temporarily unavailable. Check the current status before trying again.");
-    }
+    private IActionResult ReviewUnavailable(int id) =>
+        RedirectToAction(nameof(Index), new { checkBookingId = id });
 
     private IActionResult ShowMessage(string message)
     {

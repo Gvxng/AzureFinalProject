@@ -1,5 +1,5 @@
 @using System.Globalization
-@model IReadOnlyList<CampusResourceBooking.Mvc.Models.BookingSummary>
+@model CampusResourceBooking.Mvc.Models.AdminBookingQueue
 
 @{
     var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
@@ -11,16 +11,16 @@
 {
     <p role="status">@message</p>
 }
-@if (TempData["ReviewBookingId"] is int bookingId)
+@if (Model.CheckBookingId is int bookingId)
 {
-    <p><a asp-action="Status" asp-route-id="@bookingId">Check booking #@bookingId status</a></p>
+    <p><a asp-action="Status" asp-route-id="@bookingId">Check booking #@bookingId status</a> before trying the decision again.</p>
 }
 
-@if (Model is null)
+@if (Model.Bookings is not { } bookings)
 {
-    <p>The review queue is temporarily unavailable. <a asp-action="Index">Try again</a>.</p>
+    <p>The review queue is temporarily unavailable. <a asp-action="Index" asp-route-checkBookingId="@Model.CheckBookingId">Try again</a>.</p>
 }
-else if (Model.Count == 0)
+else if (bookings.Count == 0)
 {
     <p>No pending bookings are eligible for review.</p>
 }
@@ -39,7 +39,7 @@ else
             </tr>
         </thead>
         <tbody>
-        @foreach (var booking in Model)
+        @foreach (var booking in bookings)
         {
             var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
             var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
