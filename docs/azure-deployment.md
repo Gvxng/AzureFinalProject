@@ -12,7 +12,7 @@ The course slides *DotNet with Docker* (pp. 12 and 18–19) show how to publish 
 
    Set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` on the MVC app behind the App Service TLS proxy so ASP.NET Core recognizes HTTPS when it generates sign-in redirects and antiforgery cookies. [ASP.NET Core proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0#forward-the-scheme-for-linux-and-non-iis-reverse-proxies)
 4. Create a Microsoft Entra deployment identity with a federated credential for the `main` branch. Set issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the exact subject `repo:Gvxng@204773783/AzureFinalProject@1479864226:ref:refs/heads/main`. GitHub includes the owner and repository IDs because this repository was created after July 15, 2026. Give the identity `Website Contributor` scoped to each web app. Give it `Reader` scoped to ACR to read the registry configuration, plus `AcrPush` with registry RBAC or `Container Registry Repository Writer` with ABAC to publish images. [GitHub OIDC subject format](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) · [ACR roles](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-overview).
-5. Give the deployment runner network access to ACR, both App Service health endpoints, and Azure SQL. For Azure SQL behind a private endpoint or an IP allowlist, use a trusted Linux runner on an approved network. Ensure the runner has access to the Linux Docker daemon and has Azure CLI, GitHub CLI, `curl`, and `jq` installed. [Azure SQL network access](https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview).
+5. Permit the API App Service outbound IPs on the Azure SQL server. The deployment job adds a firewall rule for its runner's IPv4 address during migration and removes it when the step exits. Give the GitHub identity SQL server read and firewall rule read, write, and delete permissions scoped to the project SQL server. The dedicated SQL migration principal supplies the database schema permissions. [Azure SQL network access](https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview).
 
 ## GitHub repository settings
 
@@ -28,11 +28,41 @@ Open **Settings → Secrets and variables → Actions**. Add these repository va
 | `AZURE_ACR_RESOURCE_GROUP` | Set this if ACR is in a different resource group from the web apps. |
 | `AZURE_API_APP_NAME` | API App Service name |
 | `AZURE_MVC_APP_NAME` | MVC App Service name |
+| `AZURE_SQL_SERVER_NAME` | Azure SQL logical server name in the project resource group |
 | `AZURE_DEPLOY_RUNNER` | Optional label for a trusted Linux deployment runner. The default is `ubuntu-latest`. |
 
 Add the **repository secret** `AZURE_SQL_MIGRATION_CONNECTION_STRING` with an encrypted Azure SQL connection string for a dedicated migration account that can apply the EF Core schema and reference-data changes. The API uses its own runtime credentials. The `.env` file and its local SQL Server password belong to Docker Compose.
 
-Once these settings are in place, open **Actions → Build, test, and deploy to Azure → Run workflow** and select `main` for the first release. Later pushes to `main` trigger deployment automatically. GitHub skips the deploy job while the required repository variables are missing.
+Once these settings are in place, open **Actions → Build, test, and deploy to Azure → Run workflow** and select `main` for the release from main. Later pushes to `main` trigger deployment automatically. GitHub skips the deploy job while the required repository variables are missing.
+
+## Issue #7 student deployment
+
+The project uses the Azure for Students subscription with its spending limit enabled. The shared Linux App Service plan is F1. Azure SQL uses the free offer with **Auto-pause** at the monthly limit. ACR Basic and eligible usage of other Microsoft services use student credits. The Log Analytics workspace daily ingestion cap is 0.1 GB. [Student credit limits](https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/spending-limit) and [Azure SQL free offer](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer)
+
+| Resource | Project setup |
+| --- | --- |
+| Resource group | `rg-campus-booking` |
+| Shared Linux plan | `plan-campus-booking` in West US |
+| API and MVC | `app-campus-booking-api-4a9f` and `app-campus-booking-mvc-4a9f` |
+| Registry and vault | `crcampusbooking4a9f` and `kv-campus-booking-4a9f` |
+| Azure SQL | `CampusResourceBooking` on `sql-campus-booking-fr-4a9f` in France Central |
+| Monitoring | `insights-campus-booking` and `logs-campus-booking`. Query `AppRequests` by `AppRoleName` for the two App Service names above. |
+
+Both ACR repositories used tag `908881a33d98f6ae4aaff1a151ab20e36c430306` for the Compose rehearsal and the initial manual App Service deployment. The API digest begins `sha256:d8fc97aecad3`. The MVC digest begins `sha256:afb3ebae1c53`.
+
+The dedicated SQL migration account applied four migrations before any Identity users existed. Two containers running the published API image started together against Azure SQL with the restricted runtime account. Both reached `/health/ready` without restarting and authenticated both roles. Azure SQL contained four users and two assignments for each of the Member and Admin roles. The Compose rehearsal using the published tags also passed concurrent boot, authorization, booking approval, and database outage checks. [Branch CI evidence](https://github.com/Gvxng/AzureFinalProject/actions/runs/47260087106)
+
+Both HTTPS endpoints passed. The API returned ready and listed all 20 seeded resources through its restricted database account. The Admin approved and rejected temporary requests through that same runtime account. Member and Admin each signed in through MVC and obtained access to their protected pages. The API also issued a valid JWT for each role and enforced role authorization. Application Insights recorded successful requests for both App Service names. To reproduce that check, run the following query from the project's Application Insights Logs view.
+
+```kusto
+AppRequests
+| where TimeGenerated > ago(24h)
+| summarize Requests = count(), Successful = countif(Success == true) by AppRoleName
+```
+
+[API readiness](https://app-campus-booking-api-4a9f.azurewebsites.net/health/ready) and [MVC sign-in](https://app-campus-booking-mvc-4a9f.azurewebsites.net/Account/Login)
+
+The take-home lab supplies the resource-group, SQL firewall, migration, and deployed database verification sequence. *DotNet with Docker*, pp. 12 and 18?19, supplies the image publication workflow. Code First p. 37 supports the transactional seed operation. The API uses a transaction-owned SQL application lock to coordinate Identity writers across instances.
 
 ## Verify and recover a release
 

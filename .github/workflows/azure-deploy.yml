@@ -108,7 +108,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' &&
       vars.AZURE_SUBSCRIPTION_ID != '' && vars.AZURE_RESOURCE_GROUP != '' &&
-      vars.AZURE_ACR_NAME != '' && vars.AZURE_API_APP_NAME != '' && vars.AZURE_MVC_APP_NAME != ''
+      vars.AZURE_ACR_NAME != '' && vars.AZURE_API_APP_NAME != '' && vars.AZURE_MVC_APP_NAME != '' &&
+      vars.AZURE_SQL_SERVER_NAME != ''
     runs-on: ${{ vars.AZURE_DEPLOY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     concurrency:
@@ -124,6 +125,7 @@ jobs:
       ACR_RESOURCE_GROUP: ${{ vars.AZURE_ACR_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}
       API_APP: ${{ vars.AZURE_API_APP_NAME }}
       MVC_APP: ${{ vars.AZURE_MVC_APP_NAME }}
+      SQL_SERVER: ${{ vars.AZURE_SQL_SERVER_NAME }}
       IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Verify the deployment targets the current main branch
@@ -173,7 +175,38 @@ jobs:
         env:
           ConnectionStrings__BookingDatabase: ${{ secrets.AZURE_SQL_MIGRATION_CONNECTION_STRING }}
           API_IMAGE: ${{ steps.images.outputs.api }}
-        run: docker run --rm --env ConnectionStrings__BookingDatabase "$API_IMAGE" --migrate
+        run: |
+          runner_ip=$(curl --fail --silent --show-error --max-time 15 https://api.ipify.org)
+          if ! [[ "$runner_ip" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]]; then
+            echo '::error::Could not determine the deployment runner IPv4 address.'
+            exit 1
+          fi
+          firewall_rule="github-migration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          migration_log=$(mktemp)
+          az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "$firewall_rule" --start-ip-address "$runner_ip" --end-ip-address "$runner_ip" \
+            --only-show-errors --output none
+
+          cleanup_firewall() {
+            rm -f "$migration_log"
+            az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" \
+              --server "$SQL_SERVER" --name "$firewall_rule" --only-show-errors --output none ||
+              { echo "::error::Remove the temporary Azure SQL firewall rule $firewall_rule."; exit 1; }
+          }
+          trap cleanup_firewall EXIT
+
+          # Allow for firewall propagation and an Azure SQL resume.
+          for attempt in {1..16}; do
+            if docker run --rm --env ConnectionStrings__BookingDatabase "$API_IMAGE" --migrate > "$migration_log" 2>&1; then
+              cat "$migration_log"
+              break
+            fi
+            cat "$migration_log" >&2
+            if (( attempt == 16 )) || ! grep -Eq 'Error Number:(40613|40615)(,|$)' "$migration_log"; then
+              exit 1
+            fi
+            sleep 20
+          done
 
       - name: Deploy the API and MVC and verify both endpoints
         env:
