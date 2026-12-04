@@ -15,9 +15,18 @@ public sealed class AdminBookingsController(BookingApiClient bookingApi) : Contr
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var (status, bookings) = await bookingApi.GetPendingBookingsAsync(cancellationToken);
-        return status == HttpStatusCode.OK && bookings is not null
-            ? View(bookings)
-            : await this.HandleApiFailureAsync(status);
+        if (status == HttpStatusCode.OK && bookings is not null)
+        {
+            return View(bookings);
+        }
+
+        if (IsUnavailable(status))
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return View();
+        }
+
+        return await this.HandleApiFailureAsync(status);
     }
 
     [HttpGet]
@@ -29,6 +38,11 @@ public sealed class AdminBookingsController(BookingApiClient bookingApi) : Contr
         }
 
         var (status, booking) = await bookingApi.GetReviewBookingAsync(id, cancellationToken);
+        if (IsUnavailable(status))
+        {
+            return ReviewUnavailable(id);
+        }
+
         return status == HttpStatusCode.OK && booking is not null
             ? View(booking)
             : await this.HandleApiFailureAsync(status);
@@ -54,10 +68,9 @@ public sealed class AdminBookingsController(BookingApiClient bookingApi) : Contr
         }
 
         var (status, problem) = await review(id, cancellationToken);
-        if ((int)status >= 500)
+        if (IsUnavailable(status))
         {
-            TempData["ReviewBookingId"] = id;
-            return ShowMessage("Booking review is temporarily unavailable. Check the current status before trying again.");
+            return ReviewUnavailable(id);
         }
 
         return status switch
@@ -68,6 +81,14 @@ public sealed class AdminBookingsController(BookingApiClient bookingApi) : Contr
                 (problem?.CurrentStatus is string currentStatus ? $" Current status is {currentStatus}." : "")),
             _ => await this.HandleApiFailureAsync(status)
         };
+    }
+
+    private static bool IsUnavailable(HttpStatusCode status) => (int)status >= 500;
+
+    private IActionResult ReviewUnavailable(int id)
+    {
+        TempData["ReviewBookingId"] = id;
+        return ShowMessage("Booking review is temporarily unavailable. Check the current status before trying again.");
     }
 
     private IActionResult ShowMessage(string message)

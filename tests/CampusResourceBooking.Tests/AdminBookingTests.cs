@@ -89,7 +89,7 @@ public sealed class AdminBookingTests(AuthApiFactory api) : IClassFixture<AuthAp
                 .ConfigurePrimaryHttpMessageHandler(() => new ReviewFailureHandler(api.Server.CreateHandler(), currentStatus))));
         using var browser = AuthenticatedMvc.CreateBrowser(mvc);
         await AuthenticatedMvc.SignInAsync(browser, api.Accounts[2]);
-        var token = await AuthenticatedMvc.GetAntiforgeryTokenAsync(browser, "/AdminBookings");
+        var token = await AuthenticatedMvc.GetAntiforgeryTokenAsync(browser, "/Account/Admin");
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
@@ -98,14 +98,26 @@ public sealed class AdminBookingTests(AuthApiFactory api) : IClassFixture<AuthAp
         using var response = await browser.PostAsync("/AdminBookings/Approve/1", form);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var queue = await browser.GetStringAsync(response.Headers.Location);
-        Assert.Contains(expectedFeedback, queue);
+        using var queue = await browser.GetAsync(response.Headers.Location);
+        Assert.Equal(currentStatus is null ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, queue.StatusCode);
+        var html = await queue.Content.ReadAsStringAsync();
+        Assert.Contains(expectedFeedback, html);
+        if (currentStatus is null)
+        {
+            Assert.Contains("/AdminBookings/Status/1", html);
+        }
     }
 
     private sealed class ReviewFailureHandler(HttpMessageHandler inner, string? currentStatus) : DelegatingHandler(inner)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (currentStatus is null && request.Method == HttpMethod.Get &&
+                request.RequestUri?.AbsolutePath == "/api/admin/bookings")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+
             if (request.Method != HttpMethod.Post || request.RequestUri?.AbsolutePath != "/api/admin/bookings/1/approve")
             {
                 return base.SendAsync(request, cancellationToken);

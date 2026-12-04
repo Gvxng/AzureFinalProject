@@ -113,13 +113,15 @@ def verify_lock_timeout(token):
 
 
 def verify_review_deadlock(member, admin):
+    # The fixture holds a row for writing while the API's state reads use row versions.
+    assert sql("SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID();") == "1"
     resource_id = 15
     booking = create(member, booking_payload(resource_id), 201)
     route = f"/api/admin/bookings/{booking['id']}/approve"
     ready_key = f"BookingReviewDeadlockFixture:{booking['id']}"
     resource_key = f"CampusResourceBooking:Resource:{resource_id}"
 
-    # Hold the booking row until the API holds the resource lock and waits on our row.
+    # Hold the booking row until the API owns the resource lock and its update waits on our row.
     with subprocess.Popen(sql_command(f"""
         SET DEADLOCK_PRIORITY HIGH;
         BEGIN TRANSACTION;
@@ -129,7 +131,8 @@ def verify_review_deadlock(member, admin):
             @LockOwner = 'Transaction', @LockTimeout = 0;
         IF @result < 0 THROW 50000, 'Could not signal fixture readiness.', 1;
         DECLARE @deadline datetime2 = DATEADD(second, 10, SYSUTCDATETIME());
-        WHILE NOT EXISTS (SELECT 1 FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID)
+        WHILE APPLOCK_TEST(N'public', N'{resource_key}', N'Exclusive', N'Transaction') <> 0
+           OR NOT EXISTS (SELECT 1 FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID)
         BEGIN
             IF SYSUTCDATETIME() >= @deadline THROW 50001, 'API did not wait on the fixture row.', 1;
             WAITFOR DELAY '00:00:00.100';
@@ -250,8 +253,9 @@ def verify_runtime_permissions(member, admin):
                 with urllib.request.urlopen(runtime_url + "/health/ready", timeout=2) as response:
                     assert json.load(response)["status"] == "ready"
                     break
-            except (urllib.error.URLError, TimeoutError) as error:
+            except OSError as error:
                 if time.monotonic() >= deadline:
+                    subprocess.run(["docker", "logs", "--tail", "30", container_id], check=False, timeout=10)
                     raise AssertionError("The restricted API did not become ready.") from error
                 time.sleep(0.5)
 
