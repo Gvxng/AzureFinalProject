@@ -154,6 +154,19 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
         return result;
     }
 
+    // Owner: DELETE /api/bookings/{id} returns 204 when the booking is now Cancelled.
+    public async Task<(HttpStatusCode Status, BookingProblem? Problem)> CancelBookingAsync(
+        int id, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/bookings/{id}");
+        using var response = await SendWithTokenAsync(request, cancellationToken);
+        var result = await ReadBookingProblemAsync(response, cancellationToken);
+        logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,
+            "Booking operation {BookingOperation} returned {BookingOutcome} for booking {BookingId}.",
+            "Cancel", UpstreamOutcome(response), id);
+        return result;
+    }
+
     public async Task<(HttpStatusCode Status, BookingProblem? Problem)> RequestBookingAsync(
         BookingForm form, CancellationToken cancellationToken)
     {

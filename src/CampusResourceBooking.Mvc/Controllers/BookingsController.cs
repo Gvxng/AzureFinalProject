@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using CampusResourceBooking.Mvc.Models;
 using CampusResourceBooking.Mvc.Services;
@@ -69,6 +70,36 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
 
         form.ResourceName = resource?.Name;
         return View(form);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Cancel([FromRoute, Range(1, int.MaxValue)] int id, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return ShowMessage("Choose a valid booking from My Bookings.");
+        }
+
+        var (status, problem) = await bookingApi.CancelBookingAsync(id, cancellationToken);
+        if ((int)status >= 500)
+        {
+            return ShowMessage($"The booking service is temporarily unavailable. Check the status of booking #{id} below before trying again.");
+        }
+
+        return status switch
+        {
+            HttpStatusCode.NoContent => ShowMessage($"Booking #{id} is now Cancelled."),
+            HttpStatusCode.Conflict => ShowMessage(
+                (problem?.Title ?? "This booking can no longer be withdrawn or cancelled.") +
+                (problem?.CurrentStatus is string currentStatus ? $" Current status is {currentStatus}." : "")),
+            _ => await this.HandleApiFailureAsync(status)
+        };
+    }
+
+    private IActionResult ShowMessage(string message)
+    {
+        TempData["BookingMessage"] = message;
+        return RedirectToAction(nameof(Index));
     }
 
     private void AddBookingError(HttpStatusCode status, BookingProblem? problem, BookingForm form)

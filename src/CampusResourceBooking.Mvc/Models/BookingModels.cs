@@ -27,7 +27,15 @@ public sealed class BookingForm
 }
 
 public sealed record BookingSummary(
-    int Id, int ResourceId, string ResourceName, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status);
+    int Id, int ResourceId, string ResourceName, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status)
+{
+    // These only choose which button My Bookings shows. The API checks the rules again with its own clock.
+    public bool CanWithdrawAt(DateTimeOffset now) => Status == "Pending" && StartUtc > now;
+
+    public bool CanCancelAt(DateTimeOffset now) => Status == "Approved" && StartUtc - now >= TimeSpan.FromMinutes(60);
+
+    public bool CancellationClosedAt(DateTimeOffset now) => Status == "Approved" && StartUtc > now && !CanCancelAt(now);
+}
 
 public sealed record AdminBookingQueue(IReadOnlyList<BookingSummary>? Bookings, int? CheckBookingId);
 

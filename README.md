@@ -8,6 +8,8 @@ Members will be able to browse the catalog, check availability, request a time, 
 
 The current build runs MVC, WebAPI, and SQL Server together. Its home page checks API and database readiness. The MVC sign-in flow verifies configured Member and Admin accounts through the API and opens role-authorized pages. Signed-in users open **Catalog** to browse the 20 seeded resources, filter them by name and category, and view details. Admins use **Add a resource** in the catalog and **Edit this resource** on a details page. The changes appear in the catalog for every user.
 
+In **My Bookings**, the owner selects **Withdraw** for a pending request before its start or **Cancel** for an approved booking at least 60 minutes before its start. Both actions change the status to **Cancelled** and free the time. After the deadline, the page explains why the action is refused and shows the current status.
+
 The catalog migration seeds eight classrooms, four study rooms, two labs, four projectors, and two audiovisual kits. Running `--initialize` again applies only pending migrations, so it keeps existing resources, their edits, and their retirement status.
 
 Admins open **Weekly calendar** to view the bookings of a Monday-to-Sunday week in Toronto time. Each booking shows its resource name, times, and status. Approved bookings are highlighted as **Reserved**, and bookings for retired resources remain visible.
@@ -80,4 +82,4 @@ dotnet build CampusResourceBooking.slnx
 dotnet test CampusResourceBooking.slnx
 ```
 
-The xUnit tests exercise readiness, Identity initialization, JWT authorization, the MVC sign-in and sign-out flow, and the resource catalog list, details, and name and category filters. The Compose smoke check verifies database readiness and signs in through MVC over HTTPS with one account from each role. It also edits and retires a seeded resource in SQL Server, reruns `--initialize`, and checks that all 20 rows, the edit, and the retirement status remain.
+The xUnit tests exercise readiness, Identity initialization, JWT authorization, the MVC sign-in and sign-out flow, and the resource catalog list, details, and name and category filters. They also check the withdrawal and cancellation deadlines at 59, 60, and 61 minutes and at the exact pending start with an injected clock. The Compose smoke check runs withdrawal and approval in both orders 45 minutes before a start on SQL Server and verifies the stored status. The Compose smoke check verifies database readiness and signs in through MVC over HTTPS with one account from each role. It also edits and retires a seeded resource in SQL Server, reruns `--initialize`, and checks that all 20 rows, the edit, and the retirement status remain.
