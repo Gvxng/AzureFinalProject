@@ -21,3 +21,6 @@ public sealed record BookingResponse(
     DateTime StartUtc,
     DateTime EndUtc,
     string Status);
+
+public sealed record AdminBookingResponse(
+    int Id, int ResourceId, string ResourceName, DateTime StartUtc, DateTime EndUtc, string Status, string OwnerId);
