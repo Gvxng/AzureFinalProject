@@ -83,6 +83,7 @@ public sealed class ResourceAvailabilityTests(AvailabilityApiFactory api) : ICla
         Assert.Matches("<ul id=\"busy-times\">\\s*<li>09:00–10:00</li>\\s*</ul>", html);
         Assert.Contains($"value=\"{Day}\"", html);
         Assert.Contains($"href=\"/Bookings/Create/4?date={Day}\"", html);
+        Assert.Contains("href=\"/Resources\">Back to the catalog", html);
         Assert.Contains($"value=\"{Day}\"", await browser.GetStringAsync($"/Bookings/Create/4?date={Day}"));
         Assert.Contains("No free window of at least 30 minutes remains on this date.", full);
     }

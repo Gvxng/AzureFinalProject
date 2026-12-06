@@ -32,10 +32,10 @@
                         <a asp-controller="AdminBookings" asp-action="Index" aria-current="@(controller == "AdminBookings" ? "page" : null)">Review bookings</a>
                         <a asp-controller="AdminCalendar" asp-action="Index" aria-current="@(controller == "AdminCalendar" ? "page" : null)">Weekly calendar</a>
                     }
+                    <form class="header-action" asp-controller="Account" asp-action="Logout" method="post">
+                        <button class="button button--header" type="submit">Sign out</button>
+                    </form>
                 </nav>
-                <form class="header-action" asp-controller="Account" asp-action="Logout" method="post">
-                    <button class="button button--header" type="submit">Sign out</button>
-                </form>
             }
             else if (controller != "Account" || action != "Login")
             {

@@ -27,34 +27,32 @@
 else
 {
     <p class="lede">Withdraw a pending request before its start. Cancel an approved booking at least 60 minutes before its start.</p>
-    <p class="scroll-hint" id="history-scroll">Scroll the table to see booking status and actions.</p>
-    <div class="surface table-surface table-scroll" tabindex="0" role="region" aria-label="Booking history" aria-describedby="history-scroll">
-        <table>
+    <div class="surface table-surface">
+        <table class="booking-table" role="table">
             <caption>Booking history in Toronto time</caption>
-            <thead>
-                <tr>
-                    <th scope="col">Request</th>
-                    <th scope="col">Resource</th>
-                    <th scope="col">Date</th>
-                    <th scope="col">Start</th>
-                    <th scope="col">End</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Action</th>
+            <thead role="rowgroup">
+                <tr role="row">
+                    <th role="columnheader" scope="col">Request</th>
+                    <th role="columnheader" scope="col">Resource</th>
+                    <th role="columnheader" scope="col">Date and time</th>
+                    <th role="columnheader" scope="col">Status</th>
+                    <th role="columnheader" scope="col">Action</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
             @foreach (var booking in Model)
             {
                 var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
                 var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
-                <tr id="booking-@booking.Id" class="row-target">
-                    <th scope="row">#@booking.Id</th>
-                    <td>@booking.ResourceName</td>
-                    <td>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
-                    <td>@start.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
-                    <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
-                    <td><span class="status-chip" data-status="@booking.Status">@booking.Status</span></td>
-                    <td>
+                <tr id="booking-@booking.Id" class="row-target" role="row">
+                    <th class="request-id" role="rowheader" scope="row">#@booking.Id</th>
+                    <td class="booking-resource" role="cell">@booking.ResourceName</td>
+                    <td class="booking-schedule" role="cell">
+                        <span>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</span>
+                        <span>@start.ToString("HH:mm", CultureInfo.InvariantCulture)–@end.ToString("HH:mm", CultureInfo.InvariantCulture)</span>
+                    </td>
+                    <td class="booking-status" role="cell"><span class="status-chip" data-status="@booking.Status">@booking.Status</span></td>
+                    <td class="booking-actions" role="cell">
                         @if (booking.OwnerAction is "Withdraw" or "Cancel")
                         {
                             var actionLabel = booking.OwnerAction == "Withdraw" ? $"Withdraw request {booking.Id}" : $"Cancel booking {booking.Id}";

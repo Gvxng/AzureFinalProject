@@ -71,7 +71,7 @@ Inspect startup with `docker compose logs migrate api mvc-certificate mvc`. Use 
 
 4. Set `IdentitySeed:RunAtStartup` to `false` in the API project's user secrets. Select **API and MVC (HTTPS)** and press **F5**. If the shared profile is unavailable, configure both projects to start using their HTTPS profiles. MVC opens at `https://localhost:7130` and calls `https://localhost:7140/health/ready`.
 
-Select **Sign in**, then use **Member access** or **Admin access** to verify API authorization. The MVC instance keeps authentication sessions in memory. An instance restart clears its sessions.
+Select **Sign in** and open **Catalog** to test Member access. With an Admin account, open **Review bookings** or **Weekly calendar** to test Admin access. The MVC instance keeps authentication sessions in memory. An instance restart clears its sessions.
 
 ## Deploy to Azure
 

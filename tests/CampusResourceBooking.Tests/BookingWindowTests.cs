@@ -56,4 +56,20 @@ public class BookingWindowTests
 
         Assert.Equal(expected, overlaps);
     }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public void PendingReviewEligibilityClosesAtTheRequestedStart(int secondsUntilStart, bool expected)
+    {
+        var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+        var booking = new Booking
+        {
+            OwnerId = "member",
+            Status = BookingStatus.Pending,
+            StartUtc = now.AddSeconds(secondsUntilStart)
+        };
+
+        Assert.Equal(expected, Booking.ReviewableAt(now).Compile()(booking));
+    }
 }

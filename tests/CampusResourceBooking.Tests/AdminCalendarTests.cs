@@ -88,7 +88,7 @@ public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<C
         var html = await browser.GetStringAsync("/AdminCalendar?week=2030-03-07");
 
         Assert.Contains("Week of 2030-03-04 to 2030-03-10, Toronto time.", html);
-        Assert.Contains("5 booking(s) in this week.", html);
+        Assert.Contains("5 bookings this week.", html);
         AssertRow(html, 9001, "booking-reserved", "08:00–08:30", "Study Room 2", "Approved \\(Reserved\\)");
         AssertRow(html, 9002, "booking-other", "10:00–11:00", "Classroom A-101", "Pending");
         AssertRow(html, 9003, "booking-other", "14:00–14:30", "Audiovisual Kit AV-02", "Rejected");

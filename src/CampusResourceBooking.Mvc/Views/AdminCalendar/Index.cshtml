@@ -11,7 +11,7 @@
     <p class="lede">Week of @Model.WeekStart.ToString("yyyy-MM-dd", culture) to @Model.WeekEnd.ToString("yyyy-MM-dd", culture), Toronto time.</p>
 </header>
 
-<form asp-action="Index" method="get" class="filters">
+<form asp-action="Index" method="get" class="filters week-filter">
     <div class="field">
         <label asp-for="Week"></label>
         <input asp-for="Week" type="date" aria-describedby="week-error" />
@@ -35,7 +35,7 @@
 </nav>
 
 <p class="lede">
-    Only <span class="status-chip">Approved (Reserved)</span> bookings reserve time.
+    Only <span class="status-chip">Approved</span> bookings reserve time.
 </p>
 
 @if (Model.BookingCount == 0)
@@ -44,13 +44,14 @@
 }
 else
 {
-    <p role="status">@Model.BookingCount booking(s) in this week.</p>
+    var bookingLabel = Model.BookingCount == 1 ? "booking" : "bookings";
+    <p role="status">@Model.BookingCount @bookingLabel this week.</p>
     @foreach (var day in Model.Days.Where(day => day.Bookings.Count > 0))
     {
         var dayLabel = day.Date.ToString("dddd yyyy-MM-dd", culture);
-        <div class="surface table-surface table-scroll calendar-table" tabindex="0" role="region" aria-label="@dayLabel">
+        <div class="surface table-surface calendar-table">
             <table class="calendar-day">
-                <caption>@day.Date.ToString("dddd yyyy-MM-dd", culture)</caption>
+                <caption>@dayLabel</caption>
                 <thead>
                     <tr>
                         <th scope="col">Time</th>

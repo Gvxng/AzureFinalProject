@@ -144,10 +144,10 @@ jobs:
           # The Admin weekly calendar shows that request and the approved reservations in Toronto time.
           calendar=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Admin.cookies" "$mvc_url/AdminCalendar?week=$booking_date")
           grep -F 'Study Room 4' <<< "$calendar" > /dev/null
-          grep -F 'Approved (Reserved)' <<< "$calendar" > /dev/null
+          grep -F '<td>Approved (Reserved)</td>' <<< "$calendar" > /dev/null
 
           # Withdraw that request from My Bookings and check that it now shows Cancelled.
-          booking_id=$(grep -B 2 -F '<td>Study Room 4</td>' <<< "$history" \
+          booking_id=$(grep -B 2 -F '>Study Room 4</td>' <<< "$history" \
             | sed -n 's/.*id="booking-\([0-9]*\)".*/\1/p' | head -n 1)
           test -n "$booking_id"
           cancel_token=$(read_form_token "$history")
