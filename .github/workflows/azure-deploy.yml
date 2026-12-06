@@ -95,6 +95,20 @@ jobs:
           booking_date=$(date -u --date='+2 days' +%F)
           BOOKING_FIXTURE_DATE="$booking_date" python3 .github/scripts/verify-compose-api.py
 
+          # MVC shows the same availability as the API for the resource the script fully booked.
+          details=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Member.cookies" \
+            "$mvc_url/Resources/Details/14?date=$booking_date")
+          grep -F "Times for $booking_date in Toronto time." <<< "$details" > /dev/null
+          grep -F '<li>08:00–20:00</li>' <<< "$details" > /dev/null
+          grep -F 'No free window of at least 30 minutes remains on this date.' <<< "$details" > /dev/null
+          available=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Member.cookies" "$mvc_url/Resources?date=$booking_date")
+          grep -F 'active resource(s) found. Each has a free window of at least 30 minutes' <<< "$available" > /dev/null
+          if grep -Fq "/Resources/Details/14?date=$booking_date" <<< "$available"; then
+            echo '::error::A fully booked resource still appears in the MVC date filter.'
+            exit 1
+          fi
+          echo 'MVC availability matched the API for the selected date.'
+
           # Use the signed-in browser session to submit the protected MVC form and check its history.
           cookies="$RUNNER_TEMP/booking-Member.cookies"
           form_url="$mvc_url/Bookings/Create/12"

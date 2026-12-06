@@ -1,6 +1,6 @@
-@model CampusResourceBooking.Mvc.Models.ResourceDetail
+@model CampusResourceBooking.Mvc.Models.ResourceDetailsViewModel
 
-<h1>@Model.Name</h1>
+<h1>@Model.Resource.Name</h1>
 
 @if (TempData["ResourceMessage"] is string message)
 {
@@ -9,17 +9,67 @@
 
 <dl>
     <dt>Category</dt>
-    <dd>@Model.Category.Name</dd>
+    <dd>@Model.Resource.Category.Name</dd>
     <dt>Description</dt>
-    <dd>@(string.IsNullOrEmpty(Model.Description) ? "No description." : Model.Description)</dd>
+    <dd>@(string.IsNullOrEmpty(Model.Resource.Description) ? "No description." : Model.Resource.Description)</dd>
 </dl>
 
-<p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Id">Request this resource</a></p>
+<h2>Availability</h2>
+
+<form asp-action="Details" asp-route-id="@Model.Resource.Id" method="get" class="filters">
+    <p>
+        <label asp-for="Date"></label>
+        <input asp-for="Date" type="date" />
+        <span asp-validation-for="Date" class="field-error"></span>
+    </p>
+    <button type="submit">Show availability</button>
+</form>
+
+@if (Model.Availability is not { } availability)
+{
+    <p role="alert">Availability is temporarily unavailable. Try again in a moment.</p>
+}
+else
+{
+    <p>Times for @availability.Date in Toronto time. Campus hours are 08:00–20:00. Only approved bookings occupy time.</p>
+
+    <h3>Free</h3>
+    @if (availability.Free.Count == 0)
+    {
+        <p id="free-none">No free window of at least 30 minutes remains on this date.</p>
+    }
+    else
+    {
+        <ul id="free-times">
+            @foreach (var interval in availability.Free)
+            {
+                <li>@interval.StartTime–@interval.EndTime</li>
+            }
+        </ul>
+    }
+
+    <h3>Busy</h3>
+    @if (availability.Busy.Count == 0)
+    {
+        <p id="busy-none">No approved bookings on this date.</p>
+    }
+    else
+    {
+        <ul id="busy-times">
+            @foreach (var interval in availability.Busy)
+            {
+                <li>@interval.StartTime–@interval.EndTime</li>
+            }
+        </ul>
+    }
+}
+
+<p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Resource.Id">Request this resource</a></p>
 
 @if (User.IsInRole("Admin"))
 {
-    <p><a asp-controller="AdminResources" asp-action="Edit" asp-route-id="@Model.Id">Edit this resource</a></p>
-    <p><a asp-controller="AdminResources" asp-action="Retire" asp-route-id="@Model.Id">Retire this resource</a></p>
+    <p><a asp-controller="AdminResources" asp-action="Edit" asp-route-id="@Model.Resource.Id">Edit this resource</a></p>
+    <p><a asp-controller="AdminResources" asp-action="Retire" asp-route-id="@Model.Resource.Id">Retire this resource</a></p>
 }
 
 <p><a asp-action="Index">Back to the catalog</a></p>

@@ -485,6 +485,46 @@ def verify_concurrent_identity_startup():
     print("Two API containers became ready on their first startup and seeded exactly two Members and two Admins.")
 
 
+def verify_availability(member, admin):
+    # Book exactly at the reported boundaries and check that availability and booking creation agree.
+    resource_id = 14
+    route = f"/api/resources/{resource_id}/availability?date={BOOKING_DATE}"
+
+    def intervals(kind):
+        return [(item["startTime"], item["endTime"]) for item in request(route, 200, token=member)[kind]]
+
+    def book(start, end):
+        booking = create(member, booking_payload(resource_id, start, end), 201)
+        request(f"/api/admin/bookings/{booking['id']}/approve", 200, token=admin, method="POST")
+
+    def listed_on_date():
+        return resource_id in {item["id"] for item in request(f"/api/resources?date={BOOKING_DATE}", 200, token=member)}
+
+    assert intervals("free") == [("08:00", "20:00")] and intervals("busy") == []
+    assert listed_on_date()
+
+    # Back-to-back approved bookings form one busy interval. A Pending request occupies no time.
+    book("09:00", "09:30")
+    book("09:30", "10:00")
+    create(member, booking_payload(resource_id, "12:00", "12:30"), 201)
+    assert intervals("busy") == [("09:00", "10:00")]
+    assert intervals("free") == [("08:00", "09:00"), ("10:00", "20:00")]
+
+    # A request inside the busy interval is refused, and one ending exactly at its start is accepted.
+    assert "overlaps" in create(member, booking_payload(resource_id, "08:45", "09:15"), 409)["title"]
+    book("08:30", "09:00")
+    assert intervals("free") == [("08:00", "08:30"), ("10:00", "20:00")]  # A gap of exactly 30 minutes.
+    book("08:00", "08:30")
+    assert intervals("free") == [("10:00", "20:00")]
+
+    # Filling the rest of the day removes the resource from the date filter.
+    book("10:00", "20:00")
+    assert intervals("free") == [] and intervals("busy") == [("08:00", "20:00")]
+    assert not listed_on_date()
+    request(f"/api/resources/{resource_id}/availability?date=2030-5-6", 400, token=member)
+    print("Availability matched booking creation at the free and busy boundaries on SQL Server.")
+
+
 def main():
     member_one = sign_in("MEMBER_1")
     token = member_one["accessToken"]
@@ -555,6 +595,7 @@ def main():
     verify_retirement(token, admin_token)
     verify_runtime_permissions(token, admin_token)
     verify_calendar(token, admin_token)
+    verify_availability(other_token, admin_token)
     verify_concurrent_identity_startup()
     print("Booking checks passed against SQL Server.")
 

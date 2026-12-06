@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net;
 using CampusResourceBooking.Mvc.Models;
 using CampusResourceBooking.Mvc.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -8,8 +10,10 @@ namespace CampusResourceBooking.Mvc.Controllers;
 
 [Authorize(Roles = "Member,Admin")]
 [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
-public sealed class ResourcesController(BookingApiClient bookingApi) : Controller
+public sealed class ResourcesController(BookingApiClient bookingApi, TimeProvider clock) : Controller
 {
+    private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
+
     // GET /Resources?search=room&category=2
     [HttpGet]
     public async Task<IActionResult> Index(ResourceCatalogViewModel model, CancellationToken cancellationToken)
@@ -35,7 +39,7 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
             return View(model);
         }
 
-        var (status, resources) = await bookingApi.GetResourcesAsync(model.Search, model.Category, cancellationToken);
+        var (status, resources) = await bookingApi.GetResourcesAsync(model.Search, model.Category, model.Date, cancellationToken);
         if (resources is null)
         {
             return await this.HandleApiFailureAsync(status);
@@ -45,11 +49,32 @@ public sealed class ResourcesController(BookingApiClient bookingApi) : Controlle
         return View(model);
     }
 
-    // GET /Resources/Details/12
+    // GET /Resources/Details/12?date=2026-12-07 shows the free and busy times of that Toronto day (today by default).
     [HttpGet]
-    public async Task<IActionResult> Details(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Details(int id, ResourceDetailsViewModel model, CancellationToken cancellationToken)
     {
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
-        return resource is null ? await this.HandleApiFailureAsync(status) : View(resource);
+        if (resource is null)
+        {
+            return await this.HandleApiFailureAsync(status);
+        }
+
+        model.Resource = resource;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Toronto).DateTime);
+        var date = (ModelState.IsValid ? AvailabilityDateAttribute.Parse(model.Date) : null) ?? today;
+        if (ModelState.IsValid)
+        {
+            model.Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        var (availabilityStatus, availability) = await bookingApi.GetAvailabilityAsync(id, date, cancellationToken);
+        if (availabilityStatus is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        {
+            return await this.HandleApiFailureAsync(availabilityStatus);
+        }
+
+        // On an API failure the details still appear, with a message instead of the times.
+        model.Availability = availability;
+        return View(model);
     }
 }
