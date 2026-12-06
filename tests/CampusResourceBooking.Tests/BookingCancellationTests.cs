@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using CampusResourceBooking.Api.Data;
+using CampusResourceBooking.Api.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
@@ -11,7 +13,7 @@ using Xunit;
 namespace CampusResourceBooking.Tests;
 
 // The locked cancellation path and the races with approval run against SQL Server in verify-compose-api.py.
-public sealed class BookingCancellationTests(AuthApiFactory api) : IClassFixture<AuthApiFactory>, IAsyncLifetime
+public sealed class BookingCancellationTests(CancellationApiFactory api) : IClassFixture<CancellationApiFactory>, IAsyncLifetime
 {
     private const int OwnerIndex = 0;
     private const int OtherMemberIndex = 1;
@@ -34,7 +36,7 @@ public sealed class BookingCancellationTests(AuthApiFactory api) : IClassFixture
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
         var owner = (await users.FindByEmailAsync(api.Accounts[OwnerIndex].Email))!.Id;
         var otherMember = (await users.FindByEmailAsync(api.Accounts[OtherMemberIndex].Email))!.Id;
-        var now = DateTimeOffset.UtcNow;
+        var now = CancellationApiFactory.Clock.GetUtcNow();
         AddBooking(context, PendingId, 1, owner, now.AddDays(2), BookingStatus.Pending);
         AddBooking(context, ApprovedId, 2, owner, now.AddDays(2), BookingStatus.Approved);
         AddBooking(context, ClosingId, 3, owner, now.AddMinutes(30), BookingStatus.Approved);
@@ -274,5 +276,22 @@ public sealed class BookingCancellationTests(AuthApiFactory api) : IClassFixture
 
             return Task.FromResult(response);
         }
+    }
+}
+
+public sealed class CancellationApiFactory : AuthApiFactory
+{
+    internal static TimeProvider Clock { get; } = new CancellationClock();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services => services.AddScoped(provider =>
+            new BookingService(provider.GetRequiredService<BookingDbContext>(), Clock)));
+    }
+
+    private sealed class CancellationClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2030, 3, 6, 14, 0, 0, TimeSpan.Zero);
     }
 }

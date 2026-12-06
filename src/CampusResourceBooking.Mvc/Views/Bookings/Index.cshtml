@@ -1,10 +1,8 @@
 @using System.Globalization
 @model IReadOnlyList<CampusResourceBooking.Mvc.Models.BookingSummary>
-@inject TimeProvider Clock
 
 @{
     var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
-    var now = Clock.GetUtcNow();
 }
 
 <h1>My Bookings</h1>
@@ -54,7 +52,7 @@ else
                             <button type="submit" aria-label="@actionLabel">@booking.OwnerAction</button>
                         </form>
                     }
-                    else if (booking.Status == "Approved" && booking.StartUtc > now)
+                    else if (booking.Status == "Approved")
                     {
                         <span>The cancellation window is closed.</span>
                     }

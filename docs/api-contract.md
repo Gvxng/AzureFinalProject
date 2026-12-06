@@ -94,7 +94,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 `201 Created`
 
 ```json
-{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending"}
+{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerAction":"Withdraw"}
 ```
 
 `GET /api/admin/bookings` returns a review list with an `ownerId` on each booking.
@@ -103,7 +103,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 [{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
 ```
 
-`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings. Each range boundary uses the first valid instant of its Toronto date. Use `to=10000-01-01` as the exclusive boundary to include the last supported date, `9999-12-31`. The 31-day limit still applies.
+`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of base booking responses for the Toronto week. The optional `ownerAction` is specific to owner responses. Each range boundary uses the first valid instant of its Toronto date. Use `to=10000-01-01` as the exclusive boundary to include the last supported date, `9999-12-31`. The 31-day limit still applies.
 
 `GET /api/resources/10/availability?date=2026-12-07`
 
