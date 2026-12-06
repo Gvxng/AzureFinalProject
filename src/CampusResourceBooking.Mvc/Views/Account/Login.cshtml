@@ -1,18 +1,31 @@
 @model CampusResourceBooking.Mvc.Models.LoginForm
 
-<h1>Sign in</h1>
-<form asp-controller="Account" asp-action="Login" method="post">
-    <div asp-validation-summary="ModelOnly" role="alert"></div>
-    <input asp-for="ReturnUrl" type="hidden" />
-    <p>
-        <label asp-for="Email"></label>
-        <input asp-for="Email" autocomplete="username" />
-        <span asp-validation-for="Email"></span>
-    </p>
-    <p>
-        <label asp-for="Password"></label>
-        <input asp-for="Password" autocomplete="current-password" />
-        <span asp-validation-for="Password"></span>
-    </p>
-    <button type="submit">Sign in</button>
-</form>
+@{
+    ViewData["Title"] = "Sign in";
+}
+
+<section class="sign-in" aria-labelledby="sign-in-title">
+    <div class="sign-in-content">
+        <a class="back-link" asp-controller="Home" asp-action="Index">Home</a>
+        <h1 id="sign-in-title">Sign in</h1>
+        <p class="lede">Use your campus booking account.</p>
+        <form class="form-stack" asp-controller="Account" asp-action="Login" method="post">
+            <div asp-validation-summary="ModelOnly" role="alert"></div>
+            <input asp-for="ReturnUrl" type="hidden" />
+            <div class="field">
+                <label asp-for="Email"></label>
+                <input asp-for="Email" autocomplete="username" aria-describedby="email-error" />
+                <span asp-validation-for="Email" id="email-error"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Password"></label>
+                <input asp-for="Password" autocomplete="current-password" aria-describedby="password-error" />
+                <span asp-validation-for="Password" id="password-error"></span>
+            </div>
+            <button class="button button--arrow" type="submit">Sign in</button>
+        </form>
+    </div>
+    <div class="sign-in-visual" aria-hidden="true">
+        <img src="~/images/study-commons.webp" asp-append-version="true" width="1200" height="800" alt="" />
+    </div>
+</section>

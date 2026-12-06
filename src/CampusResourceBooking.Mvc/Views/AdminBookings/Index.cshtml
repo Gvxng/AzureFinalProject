@@ -2,14 +2,18 @@
 @model CampusResourceBooking.Mvc.Models.AdminBookingQueue
 
 @{
+    ViewData["Title"] = "Review bookings";
     var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
 }
 
-<h1>Review bookings</h1>
+<header class="page-heading">
+    <h1>Review bookings</h1>
+    <p class="lede">Approve or reject requests that are still pending.</p>
+</header>
 
 @if (TempData["ReviewMessage"] is string message)
 {
-    <p role="status">@message</p>
+    <p class="notice" role="status">@message</p>
 }
 @if (Model.CheckBookingId is int bookingId)
 {
@@ -18,47 +22,51 @@
 
 @if (Model.Bookings is not { } bookings)
 {
-    <p>The review queue is temporarily unavailable. <a asp-action="Index" asp-route-checkBookingId="@Model.CheckBookingId">Try again</a>.</p>
+    <p class="notice notice--error" role="alert">The review queue is temporarily unavailable. <a asp-action="Index" asp-route-checkBookingId="@Model.CheckBookingId">Try again</a>.</p>
 }
 else if (bookings.Count == 0)
 {
-    <p>No pending bookings are eligible for review.</p>
+    <p class="empty-state">No pending bookings are eligible for review.</p>
 }
 else
 {
-    <table>
-        <caption>Pending bookings in Toronto time</caption>
-        <thead>
-            <tr>
-                <th scope="col">Request</th>
-                <th scope="col">Resource</th>
-                <th scope="col">Date</th>
-                <th scope="col">Start</th>
-                <th scope="col">End</th>
-                <th scope="col">Decision</th>
-            </tr>
-        </thead>
-        <tbody>
-        @foreach (var booking in bookings)
-        {
-            var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
-            var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
-            <tr>
-                <th scope="row">#@booking.Id</th>
-                <td>@booking.ResourceName</td>
-                <td>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
-                <td>@start.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
-                <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
-                <td>
-                    <form asp-action="Approve" asp-route-id="@booking.Id" method="post">
-                        <button type="submit" aria-label="Approve request @booking.Id">Approve</button>
-                    </form>
-                    <form asp-action="Reject" asp-route-id="@booking.Id" method="post">
-                        <button type="submit" aria-label="Reject request @booking.Id">Reject</button>
-                    </form>
-                </td>
-            </tr>
-        }
-        </tbody>
-    </table>
+    <div class="surface table-surface table-scroll" tabindex="0" role="region" aria-label="Pending bookings">
+        <table>
+            <caption>Pending bookings in Toronto time</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Request</th>
+                    <th scope="col">Resource</th>
+                    <th scope="col">Date</th>
+                    <th scope="col">Start</th>
+                    <th scope="col">End</th>
+                    <th scope="col">Decision</th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var booking in bookings)
+            {
+                var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
+                var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
+                <tr>
+                    <th scope="row">#@booking.Id</th>
+                    <td>@booking.ResourceName</td>
+                    <td>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
+                    <td>@start.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
+                    <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
+                    <td>
+                        <div class="actions">
+                            <form asp-action="Approve" asp-route-id="@booking.Id" method="post">
+                                <button class="button button--small" type="submit" aria-label="Approve request @booking.Id">Approve</button>
+                            </form>
+                            <form asp-action="Reject" asp-route-id="@booking.Id" method="post">
+                                <button class="button button--secondary button--small" type="submit" aria-label="Reject request @booking.Id">Reject</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
 }

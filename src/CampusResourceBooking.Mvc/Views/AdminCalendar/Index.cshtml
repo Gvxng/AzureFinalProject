@@ -2,66 +2,73 @@
 @model CampusResourceBooking.Mvc.Models.AdminCalendarViewModel
 
 @{
+    ViewData["Title"] = "Weekly calendar";
     var culture = CultureInfo.InvariantCulture;
 }
 
-<h1>Weekly calendar</h1>
-<p>Week of @Model.WeekStart.ToString("yyyy-MM-dd", culture) to @Model.WeekEnd.ToString("yyyy-MM-dd", culture), Toronto time.</p>
+<header class="page-heading">
+    <h1>Weekly calendar</h1>
+    <p class="lede">Week of @Model.WeekStart.ToString("yyyy-MM-dd", culture) to @Model.WeekEnd.ToString("yyyy-MM-dd", culture), Toronto time.</p>
+</header>
 
 <form asp-action="Index" method="get" class="filters">
-    <p>
+    <div class="field">
         <label asp-for="Week"></label>
-        <input asp-for="Week" type="date" />
-        <span asp-validation-for="Week" class="field-error"></span>
-    </p>
-    <button type="submit">Show week</button>
+        <input asp-for="Week" type="date" aria-describedby="week-error" />
+        <span asp-validation-for="Week" id="week-error"></span>
+    </div>
+    <div class="filter-actions">
+        <button class="button" type="submit">Show week</button>
+    </div>
 </form>
 
 <nav aria-label="Week navigation" class="week-navigation">
     @if (Model.PreviousWeek is { } previousWeek)
     {
-        <a asp-action="Index" asp-route-week="@previousWeek.ToString("yyyy-MM-dd", culture)">Previous week</a>
+        <a class="button button--secondary button--small" asp-action="Index" asp-route-week="@previousWeek.ToString("yyyy-MM-dd", culture)">Previous week</a>
     }
-    <a asp-action="Index">This week</a>
+    <a class="button button--secondary button--small" asp-action="Index">This week</a>
     @if (Model.NextWeek is { } nextWeek)
     {
-        <a asp-action="Index" asp-route-week="@nextWeek.ToString("yyyy-MM-dd", culture)">Next week</a>
+        <a class="button button--secondary button--small" asp-action="Index" asp-route-week="@nextWeek.ToString("yyyy-MM-dd", culture)">Next week</a>
     }
 </nav>
 
-<p class="legend">
-    <span class="booking-reserved">Reserved</span> = Approved booking that reserves the time.
-    Other statuses (Pending, Rejected, Cancelled, Expired) do not reserve time.
+<p class="lede">
+    Only <span class="status-chip">Approved (Reserved)</span> bookings reserve time.
 </p>
 
 @if (Model.BookingCount == 0)
 {
-    <p role="status">No bookings in this week.</p>
+    <p class="empty-state" role="status">No bookings in this week.</p>
 }
 else
 {
     <p role="status">@Model.BookingCount booking(s) in this week.</p>
     @foreach (var day in Model.Days.Where(day => day.Bookings.Count > 0))
     {
-        <table class="calendar-day">
-            <caption>@day.Date.ToString("dddd yyyy-MM-dd", culture)</caption>
-            <thead>
-                <tr>
-                    <th scope="col">Time</th>
-                    <th scope="col">Resource</th>
-                    <th scope="col">Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var booking in day.Bookings)
-                {
-                    <tr id="booking-@booking.Id" class="@(booking.IsReserved ? "booking-reserved" : "booking-other")">
-                        <td>@booking.Start.ToString("HH:mm", culture)–@booking.End.ToString("HH:mm", culture)</td>
-                        <td>@booking.ResourceName</td>
-                        <td>@booking.Status@(booking.IsReserved ? " (Reserved)" : "")</td>
+        var dayLabel = day.Date.ToString("dddd yyyy-MM-dd", culture);
+        <div class="surface table-surface table-scroll calendar-table" tabindex="0" role="region" aria-label="@dayLabel">
+            <table class="calendar-day">
+                <caption>@day.Date.ToString("dddd yyyy-MM-dd", culture)</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">Resource</th>
+                        <th scope="col">Status</th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var booking in day.Bookings)
+                    {
+                        <tr id="booking-@booking.Id" class="@(booking.IsReserved ? "booking-reserved" : "booking-other")">
+                            <td>@booking.Start.ToString("HH:mm", culture)–@booking.End.ToString("HH:mm", culture)</td>
+                            <td>@booking.ResourceName</td>
+                            <td>@booking.Status@(booking.IsReserved ? " (Reserved)" : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 }

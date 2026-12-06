@@ -2,63 +2,73 @@
 @model IReadOnlyList<CampusResourceBooking.Mvc.Models.BookingSummary>
 
 @{
+    ViewData["Title"] = "My Bookings";
     var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
 }
 
-<h1>My Bookings</h1>
+<header class="page-heading">
+    <h1>My Bookings</h1>
+    <p class="lede">Track your requests and manage upcoming reservations.</p>
+</header>
 
 @if (TempData["BookingMessage"] is string message)
 {
-    <p role="status">@message</p>
+    <p class="notice" role="status">@message</p>
 }
 
 @if (Model.Count == 0)
 {
-    <p>You have no booking requests yet. <a asp-controller="Resources" asp-action="Index">Browse the catalog</a> to request a resource.</p>
+    <div class="empty-state">
+        <h2>No bookings yet</h2>
+        <p>Choose a campus space or piece of equipment to get started.</p>
+        <a class="button button--arrow" asp-controller="Resources" asp-action="Index">Browse the catalog</a>
+    </div>
 }
 else
 {
-    <p>Withdraw a pending request before its start. Cancel an approved booking at least 60 minutes before its start.</p>
-    <table>
-        <caption>Booking history in Toronto time</caption>
-        <thead>
-            <tr>
-                <th scope="col">Request</th>
-                <th scope="col">Resource</th>
-                <th scope="col">Date</th>
-                <th scope="col">Start</th>
-                <th scope="col">End</th>
-                <th scope="col">Status</th>
-                <th scope="col">Action</th>
-            </tr>
-        </thead>
-        <tbody>
-        @foreach (var booking in Model)
-        {
-            var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
-            var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
-            <tr id="booking-@booking.Id">
-                <th scope="row">#@booking.Id</th>
-                <td>@booking.ResourceName</td>
-                <td>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
-                <td>@start.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
-                <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
-                <td>@booking.Status</td>
-                <td>
-                    @if (booking.OwnerAction is "Withdraw" or "Cancel")
-                    {
-                        var actionLabel = booking.OwnerAction == "Withdraw" ? $"Withdraw request {booking.Id}" : $"Cancel booking {booking.Id}";
-                        <form asp-action="Cancel" asp-route-id="@booking.Id" method="post">
-                            <button type="submit" aria-label="@actionLabel">@booking.OwnerAction</button>
-                        </form>
-                    }
-                    else if (booking.Status == "Approved")
-                    {
-                        <span>The cancellation window is closed.</span>
-                    }
-                </td>
-            </tr>
-        }
-        </tbody>
-    </table>
+    <p class="lede">Withdraw a pending request before its start. Cancel an approved booking at least 60 minutes before its start.</p>
+    <div class="surface table-surface table-scroll" tabindex="0" role="region" aria-label="Booking history">
+        <table>
+            <caption>Booking history in Toronto time</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Request</th>
+                    <th scope="col">Resource</th>
+                    <th scope="col">Date</th>
+                    <th scope="col">Start</th>
+                    <th scope="col">End</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var booking in Model)
+            {
+                var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
+                var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
+                <tr id="booking-@booking.Id" class="row-target">
+                    <th scope="row">#@booking.Id</th>
+                    <td>@booking.ResourceName</td>
+                    <td>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
+                    <td>@start.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
+                    <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
+                    <td><span class="status-chip" data-status="@booking.Status">@booking.Status</span></td>
+                    <td>
+                        @if (booking.OwnerAction is "Withdraw" or "Cancel")
+                        {
+                            var actionLabel = booking.OwnerAction == "Withdraw" ? $"Withdraw request {booking.Id}" : $"Cancel booking {booking.Id}";
+                            <form asp-action="Cancel" asp-route-id="@booking.Id" method="post">
+                                <button class="button button--secondary button--small" type="submit" aria-label="@actionLabel">@booking.OwnerAction</button>
+                            </form>
+                        }
+                        else if (booking.Status == "Approved")
+                        {
+                            <span class="cell-note">The cancellation window is closed.</span>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
 }

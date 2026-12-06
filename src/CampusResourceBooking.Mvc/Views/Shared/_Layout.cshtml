@@ -1,35 +1,49 @@
+@{
+    const string appName = "Campus Resource Booking";
+    var title = ViewData["Title"] as string;
+    var controller = ViewContext.RouteData.Values["controller"] as string;
+    var action = ViewContext.RouteData.Values["action"] as string;
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var catalogCurrent = controller is "Resources" or "AdminResources" || controller == "Bookings" && action == "Create";
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Campus Resource Booking</title>
+    <title>@(title is null ? appName : $"{title} | {appName}")</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
-    <main>
-        <nav aria-label="Main navigation">
-            <a asp-controller="Home" asp-action="Index">Home</a>
-            @if (User.Identity?.IsAuthenticated == true)
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+        <div class="shell header-inner">
+            <a class="brand" asp-controller="Home" asp-action="Index" aria-current="@(controller == "Home" ? "page" : null)">
+                <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <span class="brand-name">Campus<br />Resource Booking</span>
+            </a>
+            @if (signedIn)
             {
-                <a asp-controller="Resources" asp-action="Index">Catalog</a>
-                <a asp-controller="Bookings" asp-action="Index">My Bookings</a>
-                <a asp-controller="Account" asp-action="Member">Member access</a>
-                @if (User.IsInRole("Admin"))
-                {
-                    <a asp-controller="AdminBookings" asp-action="Index">Review bookings</a>
-                    <a asp-controller="AdminCalendar" asp-action="Index">Weekly calendar</a>
-                    <a asp-controller="Account" asp-action="Admin">Admin access</a>
-                }
-                <form asp-controller="Account" asp-action="Logout" method="post">
-                    <button type="submit">Sign out</button>
+                <nav class="site-nav" aria-label="Main navigation">
+                    <a asp-controller="Resources" asp-action="Index" aria-current="@(catalogCurrent ? (controller == "Resources" && action == "Index" ? "page" : "location") : null)">Catalog</a>
+                    <a asp-controller="Bookings" asp-action="Index" aria-current="@(controller == "Bookings" && action != "Create" ? "page" : null)">My Bookings</a>
+                    @if (User.IsInRole("Admin"))
+                    {
+                        <a asp-controller="AdminBookings" asp-action="Index" aria-current="@(controller == "AdminBookings" ? "page" : null)">Review bookings</a>
+                        <a asp-controller="AdminCalendar" asp-action="Index" aria-current="@(controller == "AdminCalendar" ? "page" : null)">Weekly calendar</a>
+                    }
+                </nav>
+                <form class="header-action" asp-controller="Account" asp-action="Logout" method="post">
+                    <button class="button button--header" type="submit">Sign out</button>
                 </form>
             }
-            else
+            else if (controller != "Account" || action != "Login")
             {
-                <a asp-controller="Account" asp-action="Login">Sign in</a>
+                <a class="button button--header header-action" asp-controller="Account" asp-action="Login">Sign in</a>
             }
-        </nav>
+        </div>
+    </header>
+    <main class="shell main-content" id="main-content" tabindex="-1">
         @RenderBody()
     </main>
 </body>

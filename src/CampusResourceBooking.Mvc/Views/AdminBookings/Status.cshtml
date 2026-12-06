@@ -1,10 +1,18 @@
 @model CampusResourceBooking.Mvc.Models.BookingSummary
 
-<h1>Booking #@Model.Id</h1>
-<dl>
-    <dt>Resource</dt>
-    <dd>@Model.ResourceName</dd>
-    <dt>Current status</dt>
-    <dd>@Model.Status</dd>
-</dl>
-<p><a asp-action="Index">Back to the review queue</a></p>
+@{
+    ViewData["Title"] = $"Booking #{Model.Id}";
+}
+
+<div class="form-page">
+    <a class="back-link" asp-action="Index">Back to the review queue</a>
+    <h1>Booking #@Model.Id</h1>
+    <div class="surface">
+        <dl class="detail-list">
+            <dt>Resource</dt>
+            <dd>@Model.ResourceName</dd>
+            <dt>Current status</dt>
+            <dd><span class="status-chip" data-status="@Model.Status">@Model.Status</span></dd>
+        </dl>
+    </div>
+</div>
