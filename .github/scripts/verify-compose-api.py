@@ -147,8 +147,17 @@ def verify_lock_timeout(token, admin):
 
 
 def race_request_and_retirement(resource_id, member, admin, retirement_first):
+    booking = booking_payload(resource_id) | {"date": (datetime.date.today() + datetime.timedelta(days=60)).isoformat()}
+    calls = [("/api/bookings", {"token": member, "body": booking}),
+             (f"/api/admin/resources/{resource_id}", {"token": admin, "method": "DELETE"})]
+    if retirement_first:
+        calls.reverse()
+    return race_resource_writes(resource_id, calls)
+
+
+def race_resource_writes(resource_id, calls):
     key = f"CampusResourceBooking:Resource:{resource_id}"
-    workstation = f"booking-retirement-{secrets.token_hex(8)}"
+    workstation = f"booking-race-{secrets.token_hex(8)}"
     waiters = f"""SELECT COUNT(*)
         FROM sys.dm_tran_locks AS waiter
         WHERE waiter.resource_database_id = DB_ID()
@@ -163,13 +172,6 @@ def race_request_and_retirement(resource_id, member, admin, retirement_first):
                     AND holder.resource_description = waiter.resource_description
                     AND holder.request_status = 'GRANT'
             )"""
-    retirement = f"/api/admin/resources/{resource_id}"
-    booking = booking_payload(resource_id) | {"date": (datetime.date.today() + datetime.timedelta(days=60)).isoformat()}
-    calls = [("/api/bookings", {"token": member, "body": booking}),
-             (retirement, {"token": admin, "method": "DELETE"})]
-    if retirement_first:
-        calls.reverse()
-
     # Queue both HTTP calls on the same held SQL lock and control which enters the queue first.
     with subprocess.Popen(sql_command(f"""
         BEGIN TRANSACTION;
@@ -347,6 +349,71 @@ def verify_review(member, other_member, admin):
     assert sql(f"SELECT Status FROM Bookings WHERE Id = {expired['id']};") == "Pending"
 
 
+def insert_booking(owner_id, resource_id, minutes_from_now):
+    # Insert a Pending booking directly so its start can be a few minutes from now.
+    return int(sql(f"""
+        INSERT INTO Bookings (ResourceId, OwnerId, StartUtc, EndUtc, Status) OUTPUT INSERTED.Id
+        VALUES ({resource_id}, N'{owner_id}', DATEADD(minute, {minutes_from_now}, SYSDATETIMEOFFSET()),
+            DATEADD(minute, {minutes_from_now + 30}, SYSDATETIMEOFFSET()), N'Pending');
+    """))
+
+
+def verify_cancellation(member, other_member, admin, owner_id):
+    def cancel(booking_id, expected, token=member):
+        return request(f"/api/bookings/{booking_id}", expected, token=token, method="DELETE")
+
+    def approve(booking_id, expected):
+        return request(f"/api/admin/bookings/{booking_id}/approve", expected, token=admin, method="POST")
+
+    def stored(booking_id):
+        return sql(f"SELECT Status FROM Bookings WHERE Id = {booking_id};")
+
+    # Withdraw a Pending request and cancel an Approved booking well before their start.
+    pending = create(member, booking_payload(1), 201)["id"]
+    cancel(pending, 403, token=other_member)
+    cancel(pending, 403, token=admin)
+    cancel(2147483647, 404)
+    assert "id" in cancel("abc", 400)["errors"]
+    assert cancel(pending, 204) is None
+    assert stored(pending) == "Cancelled"
+    assert cancel(pending, 409)["currentStatus"] == "Cancelled"
+
+    approved = create(member, booking_payload(2), 201)["id"]
+    approve(approved, 200)
+    cancel(approved, 204)
+    history = {booking["id"]: booking["status"] for booking in request("/api/bookings/mine", 200, token=member)}
+    assert history[pending] == history[approved] == "Cancelled"
+    # A cancelled booking no longer reserves its time.
+    approve(create(other_member, booking_payload(2), 201)["id"], 200)
+
+    # Queue both requests before the fixture releases the lock, once in each order.
+    for resource_id, withdrawal_first in ((3, False), (4, True)):
+        booking_id = insert_booking(owner_id, resource_id, 45)
+        withdrawal = (f"/api/bookings/{booking_id}", {"token": member, "method": "DELETE"})
+        approval = (f"/api/admin/bookings/{booking_id}/approve", {"token": admin, "method": "POST"})
+        ordered = [withdrawal, approval] if withdrawal_first else [approval, withdrawal]
+        (winner_status, _), (loser_status, problem) = race_resource_writes(resource_id, ordered)
+        expected_status = "Cancelled" if withdrawal_first else "Approved"
+        assert (winner_status, loser_status) == (204 if withdrawal_first else 200, 409)
+        assert problem["currentStatus"] == expected_status
+        if not withdrawal_first:
+            assert "60 minutes" in problem["title"]
+        assert stored(booking_id) == expected_status
+
+    # A Pending request that has started shows Expired and keeps its stored Pending status.
+    expired = insert_booking(owner_id, 6, -1)
+    assert cancel(expired, 409)["currentStatus"] == "Expired"
+    assert stored(expired) == "Pending"
+
+    # A held resource lock returns a retryable 503 and changes nothing.
+    held = insert_booking(owner_id, 7, 24 * 60)
+    with hold_application_lock("CampusResourceBooking:Resource:7"):
+        assert cancel(held, 503)["retryable"] is True
+    assert stored(held) == "Pending"
+    cancel(held, 204)
+    print("Withdrawal and cancellation passed on SQL Server, including both orderings with approval at 45 minutes.")
+
+
 def verify_runtime_permissions(member, admin):
     # Give the disposable SQL login the Azure runtime's catalog and booking grants.
     password = "Aa1!" + secrets.token_hex(24)
@@ -364,6 +431,7 @@ def verify_runtime_permissions(member, admin):
     """)
     approve_id = create(member, booking_payload(16), 201)["id"]
     reject_id = create(member, booking_payload(17), 201)["id"]
+    cancel_id = create(member, booking_payload(8), 201)["id"]
     runtime_env = dict(os.environ,
         ConnectionStrings__BookingDatabase="Server=sql,1433;Database=CampusResourceBooking;"
         "User Id=booking_runtime_fixture;Encrypt=True;TrustServerCertificate=True;Connect Timeout=5",
@@ -376,7 +444,8 @@ def verify_runtime_permissions(member, admin):
         rejected = request(f"/api/admin/bookings/{reject_id}/reject", 200,
                            token=admin, method="POST", base_url=runtime_url)
         assert approved["status"] == "Approved" and rejected["status"] == "Rejected"
-        print("Approval and rejection passed using a SQL login with column-level UPDATE on Bookings.Status.")
+        request(f"/api/bookings/{cancel_id}", 204, token=member, method="DELETE", base_url=runtime_url)
+        print("Approval, rejection, and withdrawal passed using a SQL login with column-level UPDATE on Bookings.Status.")
 
 
 @contextmanager
@@ -552,6 +621,7 @@ def main():
     verify_lock_timeout(token, admin_token)
     verify_review(token, other_token, admin_token)
     verify_review_deadlock(token, admin_token)
+    verify_cancellation(token, other_token, admin_token, member_one["userId"])
     verify_retirement(token, admin_token)
     verify_runtime_permissions(token, admin_token)
     verify_calendar(token, admin_token)
@@ -568,7 +638,8 @@ def verify_sql_outage():
     creation_error = create(token, booking_payload(12), 500)
     review_error = request("/api/admin/bookings", 500, token=admin)
     decision_error = request("/api/admin/bookings/1/approve", 500, token=admin, method="POST")
-    for problem in (history_error, creation_error, review_error, decision_error):
+    cancel_error = request("/api/bookings/1", 500, token=token, method="DELETE")
+    for problem in (history_error, creation_error, review_error, decision_error, cancel_error):
         assert problem["status"] == 500 and problem["title"]
         assert not problem.get("detail")
     print("Booking and review endpoints returned Problem Details with SQL Server stopped.")

@@ -27,7 +27,8 @@ public sealed class BookingForm
 }
 
 public sealed record BookingSummary(
-    int Id, int ResourceId, string ResourceName, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status);
+    int Id, int ResourceId, string ResourceName, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status,
+    string? OwnerAction = null);
 
 public sealed record AdminBookingQueue(IReadOnlyList<BookingSummary>? Bookings, int? CheckBookingId);
 

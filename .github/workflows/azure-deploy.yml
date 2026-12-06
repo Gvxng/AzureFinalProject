@@ -117,6 +117,19 @@ jobs:
           grep -F 'Study Room 4' <<< "$calendar" > /dev/null
           grep -F 'Approved (Reserved)' <<< "$calendar" > /dev/null
 
+          # Withdraw that request from My Bookings and check that it now shows Cancelled.
+          booking_id=$(grep -B 2 -F '<td>Study Room 4</td>' <<< "$history" \
+            | sed -n 's/.*id="booking-\([0-9]*\)".*/\1/p' | head -n 1)
+          test -n "$booking_id"
+          cancel_token=$(read_form_token "$history")
+          test -n "$cancel_token"
+          status=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" --output /dev/null \
+            --write-out '%{http_code}' --data-urlencode "__RequestVerificationToken=$cancel_token" \
+            "$mvc_url/Bookings/Cancel/$booking_id")
+          test "$status" = 302
+          "${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" "$mvc_url/Bookings" \
+            | grep -F "Booking #$booking_id is now Cancelled." > /dev/null
+
           # Retire an unused classroom through the Admin MVC confirmation and check the Member catalog.
           admin_cookies="$RUNNER_TEMP/booking-Admin.cookies"
           retire_url="$mvc_url/AdminResources/Retire/1"
@@ -139,7 +152,8 @@ jobs:
           docker compose logs --no-color api mvc > "$RUNNER_TEMP/booking-operations.log"
           for event in 'Request returned Created' 'Request returned ValidationFailed' \
             'Approve returned Reviewed' 'Reject returned Reviewed' \
-            'Approve returned Retry' 'Request returned 201' 'Request returned 409'; do
+            'Approve returned Retry' 'Request returned 201' 'Request returned 409' \
+            'Cancel returned Cancelled' 'Cancel returned Ineligible' 'Cancel returned 204'; do
             grep -F "Booking operation $event" "$RUNNER_TEMP/booking-operations.log"
           done
 

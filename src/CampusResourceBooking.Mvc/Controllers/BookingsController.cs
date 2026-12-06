@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using CampusResourceBooking.Mvc.Models;
 using CampusResourceBooking.Mvc.Services;
@@ -14,6 +15,13 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var (status, bookings) = await bookingApi.GetMyBookingsAsync(cancellationToken);
+        if (bookings is null && (int)status >= 500)
+        {
+            var unavailable = View("Unavailable");
+            unavailable.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return unavailable;
+        }
+
         return bookings is null ? await this.HandleApiFailureAsync(status) : View(bookings);
     }
 
@@ -69,6 +77,37 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
 
         form.ResourceName = resource?.Name;
         return View(form);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Cancel([FromRoute, Required, Range(1, int.MaxValue)] int? id, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid || id is not int bookingId)
+        {
+            return ShowMessage("Choose a valid booking from My Bookings.");
+        }
+
+        var (status, problem) = await bookingApi.CancelBookingAsync(bookingId, cancellationToken);
+        if ((int)status >= 500)
+        {
+            return ShowMessage($"The booking service is temporarily unavailable. Check the status of booking #{bookingId} below before trying again.");
+        }
+
+        return status switch
+        {
+            HttpStatusCode.NoContent => ShowMessage($"Booking #{bookingId} is now Cancelled."),
+            HttpStatusCode.NotFound => ShowMessage("This booking is no longer available. Check My Bookings for its current status."),
+            HttpStatusCode.Conflict => ShowMessage(
+                (problem?.Title ?? "This booking can no longer be withdrawn or cancelled.") +
+                (problem?.CurrentStatus is string currentStatus ? $" Current status is {currentStatus}." : "")),
+            _ => await this.HandleApiFailureAsync(status)
+        };
+    }
+
+    private IActionResult ShowMessage(string message)
+    {
+        TempData["BookingMessage"] = message;
+        return RedirectToAction(nameof(Index));
     }
 
     private void AddBookingError(HttpStatusCode status, BookingProblem? problem, BookingForm form)

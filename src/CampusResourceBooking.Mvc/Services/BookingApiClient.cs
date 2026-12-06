@@ -145,16 +145,21 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
     public Task<(HttpStatusCode Status, BookingProblem? Problem)> ApproveBookingAsync(
         int id, CancellationToken cancellationToken) =>
-        ReviewBookingAsync($"/api/admin/bookings/{id}/approve", "Approve", id, cancellationToken);
+        SendBookingDecisionAsync(HttpMethod.Post, $"/api/admin/bookings/{id}/approve", "Approve", id, cancellationToken);
 
     public Task<(HttpStatusCode Status, BookingProblem? Problem)> RejectBookingAsync(
         int id, CancellationToken cancellationToken) =>
-        ReviewBookingAsync($"/api/admin/bookings/{id}/reject", "Reject", id, cancellationToken);
+        SendBookingDecisionAsync(HttpMethod.Post, $"/api/admin/bookings/{id}/reject", "Reject", id, cancellationToken);
 
-    private async Task<(HttpStatusCode Status, BookingProblem? Problem)> ReviewBookingAsync(
-        string path, string operation, int id, CancellationToken cancellationToken)
+    // Owner: DELETE /api/bookings/{id} returns 204 when the booking is now Cancelled.
+    public Task<(HttpStatusCode Status, BookingProblem? Problem)> CancelBookingAsync(
+        int id, CancellationToken cancellationToken) =>
+        SendBookingDecisionAsync(HttpMethod.Delete, $"/api/bookings/{id}", "Cancel", id, cancellationToken);
+
+    private async Task<(HttpStatusCode Status, BookingProblem? Problem)> SendBookingDecisionAsync(
+        HttpMethod method, string path, string operation, int id, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        using var request = new HttpRequestMessage(method, path);
         using var response = await SendWithTokenAsync(request, cancellationToken);
         var result = await ReadBookingProblemAsync(response, cancellationToken);
         logger.Log((int)result.Status >= 500 ? LogLevel.Warning : LogLevel.Information,

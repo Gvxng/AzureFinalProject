@@ -23,7 +23,7 @@ Readiness and sign-in are implemented in [issue #2](https://github.com/Gvxng/Azu
 | `GET /api/resources/{id}/availability` | Member | Requires `date`. Returns `200` with `resourceId`, `date`, and arrays named `free` and `busy`. Each interval has `startTime` and `endTime` in Toronto `HH:mm` format. |
 | `POST /api/bookings` | Member | Accepts `resourceId`, `date`, `startTime`, and `endTime`. Returns `201` and a Pending booking. An identical Pending request from the same owner returns `409` with `existingBookingId`. An overlap with an Approved booking for the same resource returns `409` with a conflict message. |
 | `GET /api/bookings/mine` | Member | Returns `200` with an array of the caller’s booking responses and effective statuses. |
-| `DELETE /api/bookings/{id}` | Owner | Takes no body. The owner can withdraw a Pending booking before its start or cancel an Approved booking at least 60 minutes before its start. Returns `204` for success and `409` if the booking state or cutoff prevents the action. |
+| `DELETE /api/bookings/{id}` | Owner | Takes no body. The owner can withdraw a Pending booking before its start or cancel an Approved booking at least 60 minutes before its start. Both actions store `Cancelled`. Returns `204` for success, `400` with an `id` validation error for an invalid ID, `403` when the caller is not the owner (including an Admin), and `404` for an unknown booking. Returns `409` with the effective booking status in `currentStatus` when the booking state or cutoff prevents the action, for example `Expired` or `Approved` within 60 minutes of its start. Returns `503` with `retryable: true` for a lock timeout or deadlock. The API re-reads the booking and its clock after acquiring the resource lock. |
 | `POST /api/admin/resources` | Admin | Accepts the resource write body. Returns `201` with the created resource detail. |
 | `PUT /api/admin/resources/{id}` | Admin | Accepts the resource write body. Returns `200` with the updated resource detail. |
 | `DELETE /api/admin/resources/{id}` | Admin | Takes no body. Retires an eligible resource and returns `204`. Repeating retirement also returns `204`. Returns `404` for an unknown resource, `409` with a reason if a Pending booking starts in the future or an Approved booking ends in the future, and `503` with `retryable: true` for a resource lock timeout or deadlock. |
@@ -41,7 +41,7 @@ The **resource write body** requires `name` (non-blank string), `categoryId` (po
 
 Both resource writes trim `name` and `description`. `name` allows up to 100 characters and `description` up to 500. Invalid input returns `400` with validation errors keyed by `name`, `categoryId`, or `description`. A category ID that is not in the seed also returns the `categoryId` error. `POST` returns a `Location` header for `/api/resources/{id}`. `PUT` returns `400` for an invalid resource ID, `404` for an unknown resource, and `409` for a retired resource. A Member receives `403` for both writes.
 
-A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `endUtc`, and `status`. Status values are `Pending`, `Approved`, `Rejected`, `Cancelled`, and `Expired`. Both owner actions produce `Cancelled`. Derive `Expired` when a request remains pending at its start. Only Approved bookings reserve time. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
+A booking response includes `id`, `resourceId`, `resourceName`, `startUtc`, `endUtc`, and `status`. Status values are `Pending`, `Approved`, `Rejected`, `Cancelled`, and `Expired`. Booking creation and My Bookings include `ownerAction` as `Withdraw` or `Cancel` when the API clock allows the action at response time. Both owner actions produce `Cancelled`. Derive `Expired` when a request remains pending at its start. Only Approved bookings reserve time. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
 
 New bookings must start in the future, last at least 30 minutes, and fit within 08:00–20:00 on a single Toronto date. Use start-inclusive, end-exclusive intervals so back-to-back bookings do not conflict. Admin approval and rejection require a Pending booking before its start. Return `409` if the booking is no longer eligible for the action. [Project spec](https://github.com/Gvxng/AzureFinalProject/issues/1)
 
@@ -94,7 +94,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 `201 Created`
 
 ```json
-{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending"}
+{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerAction":"Withdraw"}
 ```
 
 `GET /api/admin/bookings` returns a review list with an `ownerId` on each booking.
@@ -103,7 +103,7 @@ A `400` response for an unknown or invalid category ID gives MVC the field and i
 [{"id":42,"resourceId":10,"resourceName":"Study Room 2","startUtc":"2026-12-07T14:00:00Z","endUtc":"2026-12-07T14:30:00Z","status":"Pending","ownerId":"example-identity-id"}]
 ```
 
-`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of the base booking response for the Toronto week, using the same booking shape as My Bookings. Each range boundary uses the first valid instant of its Toronto date. Use `to=10000-01-01` as the exclusive boundary to include the last supported date, `9999-12-31`. The 31-day limit still applies.
+`GET /api/admin/calendar?from=2026-12-07&to=2026-12-14` returns an array of base booking responses for the Toronto week. The optional `ownerAction` is specific to owner responses. Each range boundary uses the first valid instant of its Toronto date. Use `to=10000-01-01` as the exclusive boundary to include the last supported date, `9999-12-31`. The 31-day limit still applies.
 
 `GET /api/resources/10/availability?date=2026-12-07`
 

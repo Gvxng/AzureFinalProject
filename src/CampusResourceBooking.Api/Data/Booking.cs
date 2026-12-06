@@ -19,6 +19,20 @@ public sealed class Booking
 
     public static string EffectiveStatusAt(BookingStatus status, DateTimeOffset startUtc, DateTimeOffset now) =>
         status == BookingStatus.Pending && startUtc <= now ? "Expired" : status.ToString();
+
+    // An approved booking can be cancelled until 60 minutes before its start.
+    public static readonly TimeSpan CancellationCutoff = TimeSpan.FromMinutes(60);
+
+    // The owner can withdraw a Pending booking before its start or cancel an Approved booking before the cutoff.
+    public static bool CanBeCancelledAt(BookingStatus status, DateTimeOffset startUtc, DateTimeOffset now) =>
+        OwnerActionAt(status, startUtc, now) is not null;
+
+    public static string? OwnerActionAt(BookingStatus status, DateTimeOffset startUtc, DateTimeOffset now) => status switch
+    {
+        BookingStatus.Pending when startUtc > now => "Withdraw",
+        BookingStatus.Approved when startUtc - now >= CancellationCutoff => "Cancel",
+        _ => null
+    };
 }
 
 public enum BookingStatus
