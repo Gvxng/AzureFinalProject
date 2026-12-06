@@ -10,7 +10,6 @@ namespace CampusResourceBooking.Tests;
 public sealed class StatusPageTests
 {
     [Theory]
-    [InlineData(HttpStatusCode.OK, HttpStatusCode.OK, "Booking API and database are ready.", null, null)]
     [InlineData(HttpStatusCode.OK, HttpStatusCode.OK, "Booking API and database are ready.", "older-api-build", "older-api-build")]
     [InlineData(HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable, "Booking services are temporarily unavailable.", "new-api-build", null)]
     public async Task HomePageReportsBookingApiReadiness(

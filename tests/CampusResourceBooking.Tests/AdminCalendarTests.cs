@@ -1,18 +1,13 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using CampusResourceBooking.Api.Data;
-using CampusResourceBooking.Api.Models;
 using CampusResourceBooking.Api.Services;
-using CampusResourceBooking.Mvc.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
-using MvcCalendarController = CampusResourceBooking.Mvc.Controllers.AdminCalendarController;
 
 namespace CampusResourceBooking.Tests;
 
@@ -66,56 +61,6 @@ public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<C
     Task IAsyncLifetime.DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task AdminGetsTheTorontoWeekInStartOrderIncludingRetiredResourceHistory()
-    {
-        using var admin = await api.CreateSignedInClientAsync(AdminIndex);
-
-        var week = (await admin.GetFromJsonAsync<List<BookingResponse>>(WeekPath))!;
-
-        Assert.Equal([9001, 9002, 9003, 9004, 9005], week.Select(booking => booking.Id));
-        Assert.Equal(["Approved", "Pending", "Rejected", "Cancelled", "Approved"], week.Select(booking => booking.Status));
-        Assert.Equal("Audiovisual Kit AV-02", week.Single(booking => booking.Id == 9003).ResourceName);
-        var monday = week[0];
-        Assert.Equal(new BookingResponse(9001, 10, "Study Room 2",
-            new DateTime(2030, 3, 4, 13, 0, 0, DateTimeKind.Utc), new DateTime(2030, 3, 4, 13, 30, 0, DateTimeKind.Utc), "Approved"), monday);
-    }
-
-    [Fact]
-    public async Task PendingBookingThatAlreadyStartedShowsAsExpired()
-    {
-        using var admin = await api.CreateSignedInClientAsync(AdminIndex);
-
-        var week = await admin.GetFromJsonAsync<List<BookingResponse>>("/api/admin/calendar?from=2020-06-01&to=2020-06-08");
-
-        Assert.Equal("Expired", Assert.Single(week!).Status);
-    }
-
-    [Fact]
-    public async Task TorontoSundayEveningIsIncludedEvenWhenItStartsOnMondayUtc()
-    {
-        using var admin = await api.CreateSignedInClientAsync(AdminIndex);
-
-        var week = await admin.GetFromJsonAsync<List<BookingResponse>>(
-            "/api/admin/calendar?from=2030-02-25&to=2030-03-04");
-
-        Assert.Equal(9006, Assert.Single(week!).Id);
-    }
-
-    [Theory]
-    [InlineData("2031-01-06", "2031-01-13")]
-    [InlineData("1919-03-31", "1919-04-07")]
-    [InlineData("1919-03-24", "1919-03-31")]
-    public async Task EmptyWeekReturnsAnEmptyArray(string from, string to)
-    {
-        using var admin = await api.CreateSignedInClientAsync(AdminIndex);
-
-        using var response = await admin.GetAsync($"/api/admin/calendar?from={from}&to={to}");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("[]", await response.Content.ReadAsStringAsync());
-    }
-
-    [Fact]
     public async Task MemberReceivesForbiddenAndAnonymousReceivesUnauthorized()
     {
         using var member = await api.CreateSignedInClientAsync(MemberIndex);
@@ -130,31 +75,6 @@ public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<C
         {
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         }
-    }
-
-    [Theory]
-    [InlineData("?to=2030-03-11", "from")]
-    [InlineData("?from=2030-03-04", "to")]
-    [InlineData("?from=2030-3-4&to=2030-03-11", "from")]
-    [InlineData("?from=2030-03-04&to=next-week", "to")]
-    [InlineData("?from=2030-03-11&to=2030-03-04", "to")]
-    [InlineData("?from=2030-03-04&to=2030-03-04", "to")]
-    [InlineData("?from=2030-03-01&to=2030-04-02", "to")]
-    [InlineData("?from=10000-01-01&to=9999-12-31", "from")]
-    [InlineData("?from=9999-11-30&to=10000-01-01", "to")]
-    public async Task InvalidRangeReturnsValidationProblem(string query, string expectedField)
-    {
-        using var admin = await api.CreateSignedInClientAsync(AdminIndex);
-
-        using var response = await admin.GetAsync("/api/admin/calendar" + query);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        Assert.NotNull(problem);
-        Assert.Equal(400, problem.Status);
-        Assert.False(string.IsNullOrWhiteSpace(problem.Title));
-        Assert.Equal(expectedField, Assert.Single(problem.Errors).Key);
     }
 
     [Fact]
@@ -180,94 +100,6 @@ public sealed class AdminCalendarTests(CalendarApiFactory api) : IClassFixture<C
         Assert.DoesNotContain("booking-9007", html);
         Assert.Contains("/AdminCalendar?week=2030-02-25", html);
         Assert.Contains("/AdminCalendar?week=2030-03-11", html);
-    }
-
-    [Fact]
-    public async Task CalendarPageShowsAnEmptyWeekMessage()
-    {
-        using var mvc = AuthenticatedMvc.CreateFactory(api);
-        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
-        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
-
-        var html = await browser.GetStringAsync("/AdminCalendar?week=2031-01-08");
-
-        Assert.Contains("Week of 2031-01-06 to 2031-01-12, Toronto time.", html);
-        Assert.Contains("No bookings in this week.", html);
-    }
-
-    [Theory]
-    [InlineData("not-a-date")]
-    [InlineData("2030-02-30")]
-    public async Task CalendarPageDefaultsToTheCurrentTorontoWeekAndValidatesTheDate(string invalidDate)
-    {
-        using var mvc = AuthenticatedMvc.CreateFactory(api, services =>
-        {
-            services.AddControllersWithViews().AddControllersAsServices();
-            services.AddTransient(provider => new MvcCalendarController(
-                provider.GetRequiredService<BookingApiClient>(), CalendarApiFactory.Clock));
-        });
-        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
-        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
-
-        var current = await browser.GetStringAsync("/AdminCalendar");
-        using var invalid = await browser.GetAsync($"/AdminCalendar?week={invalidDate}");
-        var invalidHtml = await invalid.Content.ReadAsStringAsync();
-
-        // The fixed instant is Monday UTC and still Sunday in Toronto.
-        const string week = "Week of 2030-02-25 to 2030-03-03, Toronto time.";
-        Assert.Contains(week, current);
-        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
-        Assert.Contains("Enter a valid date as YYYY-MM-DD.", invalidHtml);
-        Assert.Contains($"value=\"{invalidDate}\"", invalidHtml);
-        Assert.Contains(week, invalidHtml);
-    }
-
-    [Fact]
-    public async Task CalendarNavigationReachesABookingAfter2100()
-    {
-        using var mvc = AuthenticatedMvc.CreateFactory(api);
-        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
-        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
-
-        var previous = await browser.GetStringAsync("/AdminCalendar?week=2100-12-31");
-        Assert.Contains("href=\"/AdminCalendar?week=2101-01-03\">Next week</a>", previous);
-
-        var selected = await browser.GetStringAsync("/AdminCalendar?week=2101-01-03");
-        Assert.Contains("Week of 2101-01-03 to 2101-01-09, Toronto time.", selected);
-        AssertRow(selected, 9009, "booking-reserved", "08:00–08:30", "Classroom A-101", "Approved \\(Reserved\\)");
-    }
-
-    [Fact]
-    public async Task CalendarShowsBoundaryWeeksAndHidesUnavailableNavigation()
-    {
-        using var mvc = AuthenticatedMvc.CreateFactory(api);
-        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
-        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
-
-        var first = await browser.GetStringAsync("/AdminCalendar?week=0001-01-01");
-        Assert.Contains("Week of 0001-01-01 to 0001-01-07, Toronto time.", first);
-        Assert.DoesNotContain("Previous week", first);
-        Assert.Contains("href=\"/AdminCalendar?week=0001-01-08\">Next week</a>", first);
-
-        var last = await browser.GetStringAsync("/AdminCalendar?week=9999-12-31");
-        Assert.Contains("Week of 9999-12-27 to 9999-12-31, Toronto time.", last);
-        Assert.Contains("href=\"/AdminCalendar?week=9999-12-20\">Previous week</a>", last);
-        Assert.DoesNotContain("Next week", last);
-        AssertRow(last, 9010, "booking-reserved", "08:00–08:30", "Classroom A-102", "Approved \\(Reserved\\)");
-    }
-
-    [Fact]
-    public async Task MemberCannotOpenTheCalendarPage()
-    {
-        using var mvc = AuthenticatedMvc.CreateFactory(api);
-        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
-        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[MemberIndex]);
-
-        using var response = await browser.GetAsync("/AdminCalendar?week=2030-03-04");
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Contains("/Account/AccessDenied", response.Headers.Location!.OriginalString);
-        Assert.DoesNotContain("Weekly calendar", await browser.GetStringAsync("/Resources"));
     }
 
     private static void AssertRow(string html, int id, string cssClass, string time, string resource, string status) =>

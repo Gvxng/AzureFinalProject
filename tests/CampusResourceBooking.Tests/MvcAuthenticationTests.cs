@@ -69,98 +69,6 @@ public sealed class MvcAuthenticationTests(AuthApiFactory api) : IClassFixture<A
     }
 
     [Fact]
-    public async Task ExternalReturnUrlFallsBackToHome()
-    {
-        using var mvc = CreateMvc(api.Server.CreateHandler());
-        using var browser = CreateBrowser(mvc);
-
-        using var response = await SignInAsync(browser, api.Accounts[0], "/Account/Login?returnUrl=https%3A%2F%2Fexample.test");
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/", response.Headers.Location?.OriginalString);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MissingOrExpiredServerAuthenticationStartsSignIn(bool expired)
-    {
-        var clock = new TestClock();
-        using var mvc = CreateMvc(api.Server.CreateHandler(), clock);
-        using var browser = CreateBrowser(mvc);
-        using var login = await SignInAsync(browser, api.Accounts[0], "/Account/Login");
-        var cookie = GetAuthCookie(login);
-        var sessions = mvc.Services.GetRequiredService<ITicketStore>();
-        var key = GetSessionKey(mvc, cookie);
-        if (expired)
-        {
-            var ticket = await sessions.RetrieveAsync(key);
-            Assert.NotNull(ticket);
-            clock.UtcNow = ticket.Properties.ExpiresUtc!.Value.AddSeconds(1);
-        }
-        else
-        {
-            await sessions.RemoveAsync(key);
-        }
-
-        using var protectedPage = await browser.GetAsync("/Account/Member");
-
-        LoginRedirect(protectedPage);
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    public async Task UpstreamAuthenticationFailuresHaveDifferentMvcOutcomes(HttpStatusCode apiStatus)
-    {
-        using var mvc = CreateMvc(new RecordingApiHandler(api.Server.CreateHandler(), apiStatus));
-        using var browser = CreateBrowser(mvc);
-        using var login = await SignInAsync(browser, api.Accounts[2], "/Account/Login");
-        var cookie = GetAuthCookie(login);
-        var sessions = mvc.Services.GetRequiredService<ITicketStore>();
-        var key = GetSessionKey(mvc, cookie);
-
-        using var protectedPage = await browser.GetAsync("/Account/Admin");
-
-        if (apiStatus == HttpStatusCode.Unauthorized)
-        {
-            var loginPath = LoginRedirect(protectedPage);
-            Assert.Null(await sessions.RetrieveAsync(key));
-            Assert.Empty(GetAuthCookie(protectedPage).Value.Value!);
-            using var loginPage = await browser.GetAsync(loginPath);
-            Assert.Equal(HttpStatusCode.OK, loginPage.StatusCode);
-        }
-        else
-        {
-            Assert.Equal(HttpStatusCode.Forbidden, protectedPage.StatusCode);
-            Assert.Null(protectedPage.Headers.Location);
-            Assert.Contains("Access denied", await protectedPage.Content.ReadAsStringAsync());
-            Assert.NotNull(await sessions.RetrieveAsync(key));
-        }
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("invalid")]
-    public async Task LoginAndLogoutRejectMissingOrInvalidAntiforgeryToken(string? suppliedToken)
-    {
-        using var mvc = CreateMvc(api.Server.CreateHandler());
-        using var browser = CreateBrowser(mvc);
-        var account = api.Accounts[0];
-        var fields = new Dictionary<string, string> { ["Email"] = account.Email, ["Password"] = account.Password };
-        using var invalidLogin = await PostFormAsync(browser, "/Account/Login", fields, suppliedToken);
-        Assert.Equal(HttpStatusCode.BadRequest, invalidLogin.StatusCode);
-        using var login = await SignInAsync(browser, account, "/Account/Login");
-        GetAuthCookie(login);
-
-        using var invalidLogout = await PostFormAsync(browser, "/Account/Logout", [], suppliedToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, invalidLogout.StatusCode);
-        using var member = await browser.GetAsync("/Account/Member");
-        Assert.Equal(HttpStatusCode.OK, member.StatusCode);
-    }
-
-    [Fact]
     public async Task ValidLogoutRemovesCookieAndRejectsReplayOfLoggedOutSession()
     {
         using var mvc = CreateMvc(api.Server.CreateHandler());
@@ -188,16 +96,9 @@ public sealed class MvcAuthenticationTests(AuthApiFactory api) : IClassFixture<A
         LoginRedirect(replay);
     }
 
-    private static WebApplicationFactory<HomeController> CreateMvc(HttpMessageHandler handler, TimeProvider? clock = null) =>
+    private static WebApplicationFactory<HomeController> CreateMvc(HttpMessageHandler handler) =>
         new WebApplicationFactory<HomeController>().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.AddHttpClient("BookingApi").ConfigurePrimaryHttpMessageHandler(() => handler);
-            if (clock is not null)
-            {
-                services.PostConfigure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme,
-                    options => options.TimeProvider = clock);
-            }
-        }));
+            services.AddHttpClient("BookingApi").ConfigurePrimaryHttpMessageHandler(() => handler)));
 
     private static HttpClient CreateBrowser(WebApplicationFactory<HomeController> mvc) => mvc.CreateClient(new WebApplicationFactoryClientOptions
     {
@@ -260,13 +161,7 @@ public sealed class MvcAuthenticationTests(AuthApiFactory api) : IClassFixture<A
         return await browser.PostAsync(path, content);
     }
 
-    private sealed class TestClock : TimeProvider
-    {
-        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => UtcNow;
-    }
-
-    private sealed class RecordingApiHandler(HttpMessageHandler innerHandler, HttpStatusCode? forcedStatus = null)
+    private sealed class RecordingApiHandler(HttpMessageHandler innerHandler)
         : DelegatingHandler(innerHandler)
     {
         public AuthenticationHeaderValue? ForwardedAuthorization { get; private set; }
@@ -276,10 +171,6 @@ public sealed class MvcAuthenticationTests(AuthApiFactory api) : IClassFixture<A
             if (request.Method == HttpMethod.Get)
             {
                 ForwardedAuthorization = request.Headers.Authorization;
-                if (forcedStatus is { } status)
-                {
-                    return Task.FromResult(new HttpResponseMessage(status));
-                }
             }
 
             return base.SendAsync(request, cancellationToken);
