@@ -523,9 +523,7 @@ def verify_availability(member, admin):
     assert not listed_on_date()
     request(f"/api/resources/{resource_id}/availability?date=2030-5-6", 400, token=member)
 
-    # Leave an adjacent free interval for the signed-in MVC form to exercise.
-    booking = create(member, booking_payload(15, "09:00", "09:30"), 201)
-    request(f"/api/admin/bookings/{booking['id']}/approve", 200, token=admin, method="POST")
+    # The earlier deadlock check approved resource 15. Use that same slot for the MVC boundary checks.
     fixture = request(f"/api/resources/15/availability?date={BOOKING_DATE}", 200, token=member)
     assert [(item["startTime"], item["endTime"]) for item in fixture["free"]] == [("08:00", "09:00"), ("09:30", "20:00")]
     assert [(item["startTime"], item["endTime"]) for item in fixture["busy"]] == [("09:00", "09:30")]
