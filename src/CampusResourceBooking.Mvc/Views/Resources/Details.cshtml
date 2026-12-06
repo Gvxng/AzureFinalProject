@@ -1,76 +1,88 @@
 @model CampusResourceBooking.Mvc.Models.ResourceDetailsViewModel
 
-<h1>@Model.Resource.Name</h1>
+@{
+    ViewData["Title"] = Model.Resource.Name;
+}
 
+<a class="back-link" asp-action="Index">Back to the catalog</a>
+<header class="page-heading">
+    <h1>@Model.Resource.Name</h1>
+    <span class="tag">@Model.Resource.Category.Name</span>
+    @if (!string.IsNullOrEmpty(Model.Resource.Description))
+    {
+        <p class="lede detail-intro">@Model.Resource.Description</p>
+    }
+    <div class="actions detail-actions">
+        <a class="button button--arrow" asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Resource.Id"
+           asp-route-date="@Model.Availability?.Date">Request this resource</a>
+        @if (User.IsInRole("Admin"))
+        {
+            <a class="button button--secondary" asp-controller="AdminResources" asp-action="Edit" asp-route-id="@Model.Resource.Id">Edit this resource</a>
+            <a class="text-action" asp-controller="AdminResources" asp-action="Retire" asp-route-id="@Model.Resource.Id">Retire this resource</a>
+        }
+    </div>
+</header>
 @if (TempData["ResourceMessage"] is string message)
 {
-    <p role="status">@message</p>
+    <p class="notice" role="status">@message</p>
 }
 
-<dl>
-    <dt>Category</dt>
-    <dd>@Model.Resource.Category.Name</dd>
-    <dt>Description</dt>
-    <dd>@(string.IsNullOrEmpty(Model.Resource.Description) ? "No description." : Model.Resource.Description)</dd>
-</dl>
+<section class="availability" aria-labelledby="availability-title">
+    <h2 id="availability-title">Availability</h2>
 
-<h2>Availability</h2>
+    <form asp-action="Details" asp-route-id="@Model.Resource.Id" method="get" class="filters">
+        <div class="field">
+            <label asp-for="Date"></label>
+            <input asp-for="Date" type="date" aria-describedby="availability-error" />
+            <span asp-validation-for="Date" id="availability-error"></span>
+        </div>
+        <div class="filter-actions">
+            <button class="button button--secondary" type="submit">Show availability</button>
+        </div>
+    </form>
 
-<form asp-action="Details" asp-route-id="@Model.Resource.Id" method="get" class="filters">
-    <p>
-        <label asp-for="Date"></label>
-        <input asp-for="Date" type="date" />
-        <span asp-validation-for="Date" class="field-error"></span>
-    </p>
-    <button type="submit">Show availability</button>
-</form>
-
-@if (Model.Availability is not { } availability)
-{
-    <p role="alert">Availability is temporarily unavailable. Try again in a moment.</p>
-}
-else
-{
-    <p>Times for @availability.Date in Toronto time. Campus hours are 08:00–20:00. Only approved bookings occupy time.</p>
-
-    <h3>Free</h3>
-    @if (availability.Free.Count == 0)
+    @if (Model.Availability is not { } availability)
     {
-        <p id="free-none">No free window of at least 30 minutes remains on this date.</p>
+        <p class="notice notice--error" role="alert">Availability is temporarily unavailable. Try again in a moment.</p>
     }
     else
     {
-        <ul id="free-times">
-            @foreach (var interval in availability.Free)
-            {
-                <li>@interval.StartTime–@interval.EndTime</li>
-            }
-        </ul>
+        <p class="lede">Times for @availability.Date in Toronto time. Campus hours are 08:00–20:00. Only approved bookings occupy time.</p>
+
+        <div class="availability-columns">
+            <section class="surface">
+                <h3>Free</h3>
+                @if (availability.Free.Count == 0)
+                {
+                    <p id="free-none">No free window of at least 30 minutes remains on this date.</p>
+                }
+                else
+                {
+                    <ul id="free-times">
+                        @foreach (var interval in availability.Free)
+                        {
+                            <li>@interval.StartTime–@interval.EndTime</li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="surface busy">
+                <h3>Busy</h3>
+                @if (availability.Busy.Count == 0)
+                {
+                    <p id="busy-none">No approved bookings on this date.</p>
+                }
+                else
+                {
+                    <ul id="busy-times">
+                        @foreach (var interval in availability.Busy)
+                        {
+                            <li>@interval.StartTime–@interval.EndTime</li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
     }
-
-    <h3>Busy</h3>
-    @if (availability.Busy.Count == 0)
-    {
-        <p id="busy-none">No approved bookings on this date.</p>
-    }
-    else
-    {
-        <ul id="busy-times">
-            @foreach (var interval in availability.Busy)
-            {
-                <li>@interval.StartTime–@interval.EndTime</li>
-            }
-        </ul>
-    }
-}
-
-<p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Resource.Id"
-      asp-route-date="@Model.Availability?.Date">Request this resource</a></p>
-
-@if (User.IsInRole("Admin"))
-{
-    <p><a asp-controller="AdminResources" asp-action="Edit" asp-route-id="@Model.Resource.Id">Edit this resource</a></p>
-    <p><a asp-controller="AdminResources" asp-action="Retire" asp-route-id="@Model.Resource.Id">Retire this resource</a></p>
-}
-
-<p><a asp-action="Index">Back to the catalog</a></p>
+</section>

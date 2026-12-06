@@ -1,4 +1,31 @@
 @model bool
 
-<h1>Campus Resource Booking</h1>
-<p>@(Model ? "Booking API and database are ready." : "Booking services are temporarily unavailable.")</p>
+<section class="welcome">
+    <div class="welcome-copy">
+        <h1>Find a space<br />on campus.</h1>
+        <p>Find a study room, book a lab, or borrow equipment for your next campus project.</p>
+        <div class="actions">
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <a class="button button--arrow" asp-controller="Resources" asp-action="Index">Browse the catalog</a>
+                <a class="button button--secondary" asp-controller="Bookings" asp-action="Index">My Bookings</a>
+            }
+            else
+            {
+                <a class="button button--arrow" asp-controller="Account" asp-action="Login">Sign in to book</a>
+            }
+        </div>
+    </div>
+    <div class="welcome-visual">
+        <img src="~/images/study-commons.webp" asp-append-version="true" width="1200" height="800"
+             alt="Campus study commons with reading tables and a glass-walled study room" fetchpriority="high" />
+    </div>
+</section>
+@if (!Model)
+{
+    <p class="notice notice--error" role="alert">Booking services are temporarily unavailable.</p>
+}
+else
+{
+    <p class="service-status"><span aria-hidden="true"></span>Booking API and database are ready.</p>
+}

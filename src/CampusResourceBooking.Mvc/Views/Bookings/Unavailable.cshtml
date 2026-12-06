@@ -1,3 +1,7 @@
+@{
+    ViewData["Title"] = "My Bookings";
+}
+
 <h1>My Bookings</h1>
-<p role="alert">Booking status is temporarily unavailable. Reload My Bookings to check the current status before retrying a booking action.</p>
-<p><a asp-action="Index">Reload My Bookings</a></p>
+<p class="notice notice--error" role="alert">Booking status is temporarily unavailable. Reload My Bookings to check the current status before retrying a booking action.</p>
+<a class="button button--secondary" asp-action="Index">Reload My Bookings</a>

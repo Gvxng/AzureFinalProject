@@ -1,20 +1,20 @@
 @model CampusResourceBooking.Mvc.Models.ResourceForm
 
-<div asp-validation-summary="ModelOnly" role="alert" class="field-error"></div>
-<div>
+<div asp-validation-summary="ModelOnly" role="alert"></div>
+<div class="field">
     <label asp-for="Name"></label>
-    <input asp-for="Name" maxlength="100" required />
-    <span asp-validation-for="Name" class="field-error"></span>
+    <input asp-for="Name" maxlength="100" required aria-describedby="name-error" />
+    <span asp-validation-for="Name" id="name-error"></span>
 </div>
-<div>
+<div class="field">
     <label asp-for="CategoryId"></label>
-    <select asp-for="CategoryId" asp-items="@(new SelectList(Model.Categories, "Id", "Name"))" required>
+    <select asp-for="CategoryId" asp-items="@(new SelectList(Model.Categories, "Id", "Name"))" required aria-describedby="category-error">
         <option value="">Select a category</option>
     </select>
-    <span asp-validation-for="CategoryId" class="field-error"></span>
+    <span asp-validation-for="CategoryId" id="category-error"></span>
 </div>
-<div>
+<div class="field">
     <label asp-for="Description"></label>
-    <textarea asp-for="Description" maxlength="500" rows="3"></textarea>
-    <span asp-validation-for="Description" class="field-error"></span>
+    <textarea asp-for="Description" maxlength="500" rows="3" aria-describedby="description-error"></textarea>
+    <span asp-validation-for="Description" id="description-error"></span>
 </div>

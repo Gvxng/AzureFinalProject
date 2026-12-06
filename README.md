@@ -71,7 +71,7 @@ Inspect startup with `docker compose logs migrate api mvc-certificate mvc`. Use 
 
 4. Set `IdentitySeed:RunAtStartup` to `false` in the API project's user secrets. Select **API and MVC (HTTPS)** and press **F5**. If the shared profile is unavailable, configure both projects to start using their HTTPS profiles. MVC opens at `https://localhost:7130` and calls `https://localhost:7140/health/ready`.
 
-Select **Sign in**, then use **Member access** or **Admin access** to verify API authorization. The MVC instance keeps authentication sessions in memory. An instance restart clears its sessions.
+Select **Sign in** and open **Catalog** to test Member access. With an Admin account, open **Review bookings** or **Weekly calendar** to test Admin access. The MVC instance keeps authentication sessions in memory. An instance restart clears its sessions.
 
 ## Deploy to Azure
 
@@ -84,4 +84,6 @@ dotnet build CampusResourceBooking.slnx
 dotnet test CampusResourceBooking.slnx
 ```
 
-The xUnit tests exercise readiness, Identity initialization, JWT authorization, the MVC sign-in and sign-out flow, and the resource catalog list, details, and name and category filters. They also check the withdrawal and cancellation deadlines at 59, 60, and 61 minutes and at the exact pending start with an injected clock. The Compose smoke check verifies database readiness and signs in through MVC over HTTPS with one account from each role. It reruns `--initialize` to verify that seeded resources keep their edits and retirement status. It also tests both orders of a booking racing retirement on SQL Server and verifies that a resource retired through the MVC confirmation leaves the Member catalog. It runs withdrawal and approval in both orders 45 minutes before a start on SQL Server, verifies the stored status, and withdraws a request through MVC.
+The xUnit suite covers overlap and back-to-back booking boundaries, cancellation at 59, 60, and 61 minutes, and withdrawal just before and at the requested start. It also exercises role authorization, MVC sign-in and sign-out, form validation, resource management, the weekly calendar, and availability filtering.
+
+CI runs the Compose smoke checks against SQL Server and signs in through MVC over HTTPS with both roles. The checks prove that concurrent approvals cannot double-book a resource and cover both orders of retirement racing against a new request and withdrawal racing against approval. They also verify repeatable initialization, resource retirement through MVC, and that the availability shown in MVC matches what the booking form accepts.

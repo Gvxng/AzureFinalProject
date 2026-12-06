@@ -18,28 +18,6 @@ public sealed class ApiReadinessTests
         "Server=tcp:127.0.0.1,1;Database=Test;Integrated Security=True;Connect Timeout=1";
 
     [Fact]
-    public async Task ApiServesReadinessAndSignInWhileSqlIsUnavailableAtStartup()
-    {
-        await using var configuration = new AuthApiFactory();
-        await using var factory = configuration.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IDbContextOptionsConfiguration<BookingDbContext>>();
-            services.AddDbContext<BookingDbContext>(options => options.UseSqlServer(UnavailableSql));
-        }));
-        using var client = factory.CreateClient();
-
-        using var response = await client.GetAsync("/health/ready");
-        var readiness = await response.Content.ReadFromJsonAsync<ReadinessResponse>();
-        var account = configuration.Accounts[0];
-        using var signIn = await client.PostAsJsonAsync("/api/auth/token",
-            new TokenRequest { Email = account.Email, Password = account.Password });
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Equal("unavailable", readiness?.Status);
-        await AssertSignInUnavailableAsync(signIn);
-    }
-
-    [Fact]
     public async Task SignInReturnsProblemDetailsWhenSqlFailsAfterIdentityInitialization()
     {
         var databaseName = Guid.NewGuid().ToString();

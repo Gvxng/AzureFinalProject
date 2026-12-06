@@ -1,0 +1,14 @@
+@using System.Globalization
+@model CampusResourceBooking.Mvc.Models.BookingSummary
+
+@{
+    var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
+    var start = TimeZoneInfo.ConvertTime(Model.StartUtc, toronto);
+    var end = TimeZoneInfo.ConvertTime(Model.EndUtc, toronto);
+    var culture = CultureInfo.InvariantCulture;
+}
+
+<td class="booking-schedule" role="cell">
+    <span>@start.ToString("yyyy-MM-dd", culture)</span>
+    <span>@start.ToString("HH:mm", culture)–@end.ToString("HH:mm", culture)</span>
+</td>

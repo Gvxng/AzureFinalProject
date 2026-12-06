@@ -1,2 +1,11 @@
-<h1>Access denied</h1>
-<p>Your account does not have permission to access this page.</p>
+@{
+    ViewData["Title"] = "Access denied";
+}
+
+<div class="form-page">
+    <h1>Access denied</h1>
+    <div class="surface">
+        <p>Your account does not have permission to access this page.</p>
+        <a class="button button--secondary" asp-controller="Home" asp-action="Index">Go to home</a>
+    </div>
+</div>

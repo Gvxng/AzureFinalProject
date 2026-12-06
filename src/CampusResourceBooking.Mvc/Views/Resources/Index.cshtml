@@ -1,69 +1,71 @@
 @model CampusResourceBooking.Mvc.Models.ResourceCatalogViewModel
 
-<h1>Resource catalog</h1>
+@{
+    ViewData["Title"] = "Resource catalog";
+}
 
+<div class="page-heading">
+    <div class="heading-row">
+        <h1>Resource catalog</h1>
+        @if (User.IsInRole("Admin"))
+        {
+            <a class="button" asp-controller="AdminResources" asp-action="Create">Add a resource</a>
+        }
+    </div>
+    <p class="lede">Search campus spaces and equipment by name, category, or date.</p>
+</div>
 @if (TempData["ResourceMessage"] is string message)
 {
-    <p role="status">@message</p>
+    <p class="notice" role="status">@message</p>
 }
 
-@if (User.IsInRole("Admin"))
-{
-    <p><a asp-controller="AdminResources" asp-action="Create">Add a resource</a></p>
-}
-
-<form asp-action="Index" method="get" class="filters">
-    <p>
+<form asp-action="Index" method="get" class="filters catalog-filters" aria-label="Filter resources">
+    <div class="field">
         <label asp-for="Search"></label>
-        <input asp-for="Search" maxlength="100" placeholder="e.g. Study Room" />
-        <span asp-validation-for="Search" class="field-error"></span>
-    </p>
-    <p>
+        <input asp-for="Search" type="search" maxlength="100" placeholder="e.g. Study Room" aria-describedby="search-error" />
+        <span asp-validation-for="Search" id="search-error"></span>
+    </div>
+    <div class="field">
         <label asp-for="Category"></label>
-        <select asp-for="Category" asp-items="@(new SelectList(Model.Categories, "Id", "Name"))">
+        <select asp-for="Category" asp-items="@(new SelectList(Model.Categories, "Id", "Name"))" aria-describedby="category-error">
             <option value="">All categories</option>
         </select>
-        <span asp-validation-for="Category" class="field-error"></span>
-    </p>
-    <p>
+        <span asp-validation-for="Category" id="category-error"></span>
+    </div>
+    <div class="field">
         <label asp-for="Date"></label>
-        <input asp-for="Date" type="date" />
-        <span asp-validation-for="Date" class="field-error"></span>
-    </p>
-    <button type="submit">Search</button>
-    <a asp-action="Index">Clear filters</a>
+        <input asp-for="Date" type="date" aria-describedby="date-error" />
+        <span asp-validation-for="Date" id="date-error"></span>
+    </div>
+    <div class="actions filter-actions">
+        <button class="button" type="submit">Search</button>
+        <a asp-action="Index">Clear filters</a>
+    </div>
 </form>
 
 @if (!ViewData.ModelState.IsValid)
 {
-    <p role="alert">Correct the filters above, then search again.</p>
+    <p class="notice notice--error" role="alert">Correct the filters above, then search again.</p>
 }
 else if (Model.Resources.Count == 0)
 {
-    <p role="status">@(Model.Date is null
+    <p class="empty-state" role="status">@(Model.Date is null
         ? "No active resources match your search. Try another name or category."
         : $"No active resources match your search with a free window of at least 30 minutes on {Model.Date}. Try another date.")</p>
 }
 else
 {
-    <p role="status">@Model.Resources.Count active resource(s) found.@(Model.Date is null ? "" : $" Each has a free window of at least 30 minutes on {Model.Date} between 08:00 and 20:00 Toronto time.")</p>
-    <table>
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Category</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var resource in Model.Resources)
-            {
-                <tr>
-                    <td>@resource.Name</td>
-                    <td>@resource.Category.Name</td>
-                    <td><a asp-action="Details" asp-route-id="@resource.Id" asp-route-date="@Model.Date">Details</a></td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    var resultLabel = Model.Resources.Count == 1 ? "active resource found" : "active resources found";
+    <p class="result-count" role="status">@Model.Resources.Count @(resultLabel).@(Model.Date is null ? "" : $" Each has a free window of at least 30 minutes on {Model.Date} between 08:00 and 20:00 Toronto time.")</p>
+    <ul class="resource-grid" aria-label="Matching resources" role="list">
+        @foreach (var resource in Model.Resources)
+        {
+            <li class="resource-card">
+                <span class="tag">@resource.Category.Name</span>
+                <h2>@resource.Name</h2>
+                <a class="resource-link" asp-action="Details" asp-route-id="@resource.Id" asp-route-date="@Model.Date"
+                   aria-label="View details for @resource.Name">View details</a>
+            </li>
+        }
+    </ul>
 }
