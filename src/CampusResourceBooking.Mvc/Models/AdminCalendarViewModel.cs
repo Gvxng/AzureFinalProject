@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CampusResourceBooking.Mvc.Models;
@@ -10,11 +9,11 @@ public sealed class AdminCalendarViewModel
     private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
 
     [Display(Name = "Show the week of")]
-    [CalendarDate(ErrorMessage = "Enter a valid date as YYYY-MM-DD.")]
+    [TorontoDate(ErrorMessage = TorontoDateAttribute.Message)]
     public string? Week { get; set; }
 
     [BindNever]
-    public DateOnly? SelectedDate => CalendarDateAttribute.Parse(Week);
+    public DateOnly? SelectedDate => TorontoDateAttribute.Parse(Week);
 
     [BindNever]
     public DateOnly WeekStart { get; private set; }
@@ -61,15 +60,6 @@ public sealed class AdminCalendarViewModel
             .Select(date => new CalendarDay(date, byDay[date].ToList()))
             .ToList();
     }
-}
-
-internal sealed class CalendarDateAttribute : ValidationAttribute
-{
-    internal static DateOnly? Parse(string? value) =>
-        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-            ? date : null;
-
-    public override bool IsValid(object? value) => value is null || Parse(value as string).HasValue;
 }
 
 public sealed record CalendarDay(DateOnly Date, List<CalendarBooking> Bookings);

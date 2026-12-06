@@ -6,10 +6,16 @@ namespace CampusResourceBooking.Api.Services;
 
 public readonly record struct BookingWindow(DateTimeOffset StartUtc, DateTimeOffset EndUtc)
 {
-    private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
-    private static readonly TimeOnly Opening = new(8, 0);
-    private static readonly TimeOnly Closing = new(20, 0);
-    private static readonly TimeSpan MinimumDuration = TimeSpan.FromMinutes(30);
+    internal static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
+    internal static readonly TimeOnly Opening = new(8, 0);
+    internal static readonly TimeOnly Closing = new(20, 0);
+    internal static readonly TimeSpan MinimumDuration = TimeSpan.FromMinutes(30);
+
+    internal static bool TryParseDate(string? text, out DateOnly date) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+
+    internal static DateTimeOffset ToUtc(DateOnly date, TimeOnly time) =>
+        TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time), Toronto);
 
     public Expression<Func<Booking, bool>> ApprovedOverlap()
     {
@@ -23,7 +29,7 @@ public readonly record struct BookingWindow(DateTimeOffset StartUtc, DateTimeOff
         string? date, string? startTime, string? endTime, DateTimeOffset now)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+        if (!TryParseDate(date, out var day))
         {
             errors["date"] = ["Enter a valid Toronto date."];
         }
@@ -50,14 +56,14 @@ public readonly record struct BookingWindow(DateTimeOffset StartUtc, DateTimeOff
             errors["endTime"] = ["Choose an end time at least 30 minutes after the start on the same day."];
         }
 
-        var startUtc = TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(start), Toronto);
+        var startUtc = ToUtc(day, start);
         if (startUtc <= now)
         {
             errors["startTime"] = ["Choose a start time in the future."];
         }
 
-        var endUtc = TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(end), Toronto);
-        if (endUtc == DateTime.MaxValue)
+        var endUtc = ToUtc(day, end);
+        if (endUtc == DateTimeOffset.MaxValue)
         {
             errors["date"] = ["Choose a date whose end time can be stored in UTC."];
         }

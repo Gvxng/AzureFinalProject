@@ -1,7 +1,28 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 namespace CampusResourceBooking.Mvc.Models;
+
+// GET /api/resources/{id}/availability: free and busy Toronto times for one date.
+public sealed record ResourceAvailability(int ResourceId, string Date, List<TimeInterval> Free, List<TimeInterval> Busy);
+
+public sealed record TimeInterval(string StartTime, string EndTime);
+
+public sealed class ResourceDetailsViewModel
+{
+    [Display(Name = "Date")]
+    [TorontoDate(ErrorMessage = TorontoDateAttribute.Message)]
+    public string? Date { get; set; }
+
+    // Filled by the controller. ValidateNever: a non-nullable property would otherwise count as required.
+    [BindNever, ValidateNever]
+    public ResourceDetail Resource { get; set; } = null!;
+
+    // Null when the availability could not be loaded.
+    [BindNever]
+    public ResourceAvailability? Availability { get; set; }
+}
 
 public sealed record ResourceRetirementFailure(int? Id, string Message);
 
@@ -47,6 +68,10 @@ public sealed class ResourceCatalogViewModel
     [Display(Name = "Category")]
     [Range(1, int.MaxValue, ErrorMessage = "Select a valid category.")]
     public int? Category { get; set; }
+
+    [Display(Name = "Available on")]
+    [TorontoDate(ErrorMessage = TorontoDateAttribute.Message)]
+    public string? Date { get; set; }
 
     // Filled by the controller from the API, never from the request.
     [BindNever]

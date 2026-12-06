@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
+using CampusResourceBooking.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,14 +11,30 @@ namespace CampusResourceBooking.Api.Controllers;
 [ApiController]
 [Route("api")]
 [Authorize(Roles = "Member,Admin")]
-public sealed class ResourcesController(BookingDbContext context) : ControllerBase
+public sealed class ResourcesController(BookingDbContext context, ResourceAvailabilityService availability) : ControllerBase
 {
-    // GET /api/resources?search=room&category=2
+    private const string InvalidDateMessage = "Enter a valid date as YYYY-MM-DD.";
+
+    // GET /api/resources?search=room&category=2&date=2026-12-07
     [HttpGet("resources")]
     public async Task<ActionResult<List<ResourceSummary>>> GetResources(
         [StringLength(100, ErrorMessage = "Search text cannot be longer than 100 characters.")] string? search,
-        [Range(1, int.MaxValue, ErrorMessage = "Select a valid resource category.")] int? category)
+        [Range(1, int.MaxValue, ErrorMessage = "Select a valid resource category.")] int? category,
+        string? date,
+        CancellationToken cancellationToken)
     {
+        DateOnly? day = null;
+        if (Request.Query.ContainsKey(nameof(date)))
+        {
+            if (!BookingWindow.TryParseDate(date, out var parsed))
+            {
+                ModelState.AddModelError("date", InvalidDateMessage);
+                return ValidationProblem(ModelState);
+            }
+
+            day = parsed;
+        }
+
         // Build the query first; it runs in the database at ToListAsync().
         IQueryable<Resource> query = context.Resources.Where(resource => !resource.IsRetired);
 
@@ -32,11 +49,33 @@ public sealed class ResourcesController(BookingDbContext context) : ControllerBa
             query = query.Where(resource => resource.CategoryId == category);
         }
 
-        return await query
+        var resources = await query
             .OrderBy(resource => resource.Name)
             .Select(resource => new ResourceSummary(resource.Id, resource.Name,
                 new CategoryResponse(resource.Category!.Id, resource.Category.Name)))
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
+
+        // The date filter keeps resources with a future free window of at least 30 minutes that day.
+        return day is null ? resources : await availability.FilterAvailableAsync(resources, day.Value, cancellationToken);
+    }
+
+    // GET /api/resources/12/availability?date=2026-12-07
+    [HttpGet("resources/{id}/availability")]
+    public async Task<ActionResult<AvailabilityResponse>> GetAvailability(
+        [FromRoute, Range(1, int.MaxValue, ErrorMessage = "The resource ID must be a positive integer.")] int id,
+        string? date,
+        CancellationToken cancellationToken)
+    {
+        if (!BookingWindow.TryParseDate(date, out var day))
+        {
+            ModelState.AddModelError("date", InvalidDateMessage);
+            return ValidationProblem(ModelState);
+        }
+
+        var result = await availability.GetAsync(id, day, cancellationToken);
+        return result is null
+            ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Resource not found.")
+            : Ok(result);
     }
 
     // GET /api/resources/12

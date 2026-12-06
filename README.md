@@ -14,6 +14,8 @@ The catalog migration seeds eight classrooms, four study rooms, two labs, four p
 
 Admins open **Weekly calendar** to view the bookings of a Monday-to-Sunday week in Toronto time. Each booking shows its resource name, times, and status. Approved bookings are highlighted as **Reserved**, and bookings for retired resources remain visible.
 
+To find a free resource, choose a date in **Available on** in the catalog. The catalog then lists the resources that still have a free window of at least 30 minutes between 08:00 and 20:00 Toronto time that day. A resource's details page shows the free and busy times for the selected date, which is today by default. Only approved bookings make time busy.
+
 ## Solution layout
 
 - `src/CampusResourceBooking.Mvc` renders Razor views and calls the API through a typed HTTP client.

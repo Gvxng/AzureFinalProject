@@ -25,6 +25,11 @@
         </select>
         <span asp-validation-for="Category" class="field-error"></span>
     </p>
+    <p>
+        <label asp-for="Date"></label>
+        <input asp-for="Date" type="date" />
+        <span asp-validation-for="Date" class="field-error"></span>
+    </p>
     <button type="submit">Search</button>
     <a asp-action="Index">Clear filters</a>
 </form>
@@ -35,11 +40,13 @@
 }
 else if (Model.Resources.Count == 0)
 {
-    <p role="status">No active resources match your search. Try another name or category.</p>
+    <p role="status">@(Model.Date is null
+        ? "No active resources match your search. Try another name or category."
+        : $"No active resources match your search with a free window of at least 30 minutes on {Model.Date}. Try another date.")</p>
 }
 else
 {
-    <p role="status">@Model.Resources.Count active resource(s) found.</p>
+    <p role="status">@Model.Resources.Count active resource(s) found.@(Model.Date is null ? "" : $" Each has a free window of at least 30 minutes on {Model.Date} between 08:00 and 20:00 Toronto time.")</p>
     <table>
         <thead>
             <tr>
@@ -54,7 +61,7 @@ else
                 <tr>
                     <td>@resource.Name</td>
                     <td>@resource.Category.Name</td>
-                    <td><a asp-action="Details" asp-route-id="@resource.Id">Details</a></td>
+                    <td><a asp-action="Details" asp-route-id="@resource.Id" asp-route-date="@Model.Date">Details</a></td>
                 </tr>
             }
         </tbody>

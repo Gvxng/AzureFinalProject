@@ -99,9 +99,14 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
             operation, outcome, id);
 
     public Task<(HttpStatusCode Status, List<ResourceSummary>? Resources)> GetResourcesAsync(
-        string? search, int? category, CancellationToken cancellationToken)
+        string? search, int? category, string? date, CancellationToken cancellationToken)
     {
         var query = new Dictionary<string, string?>();
+        if (!string.IsNullOrWhiteSpace(date))
+        {
+            query["date"] = date;
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             query["search"] = search.Trim();
@@ -117,6 +122,12 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
 
     public Task<(HttpStatusCode Status, ResourceDetail? Resource)> GetResourceAsync(int id, CancellationToken cancellationToken) =>
         GetJsonAsync<ResourceDetail>($"/api/resources/{id}", cancellationToken);
+
+    public Task<(HttpStatusCode Status, ResourceAvailability? Availability)> GetAvailabilityAsync(
+        int id, DateOnly date, CancellationToken cancellationToken) =>
+        GetJsonAsync<ResourceAvailability>(
+            $"/api/resources/{id}/availability?date={date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
+            cancellationToken);
 
     public Task<(HttpStatusCode Status, List<ResourceCategory>? Categories)> GetCategoriesAsync(CancellationToken cancellationToken) =>
         GetJsonAsync<List<ResourceCategory>>("/api/categories", cancellationToken);

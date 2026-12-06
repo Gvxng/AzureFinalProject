@@ -24,3 +24,8 @@ public sealed record CategoryResponse(int Id, string Name);
 public sealed record ResourceSummary(int Id, string Name, CategoryResponse Category);
 
 public sealed record ResourceDetail(int Id, string Name, CategoryResponse Category, string Description);
+
+// GET /api/resources/{id}/availability: Toronto HH:mm intervals for one date.
+public sealed record AvailabilityResponse(int ResourceId, string Date, List<TimeInterval> Free, List<TimeInterval> Busy);
+
+public sealed record TimeInterval(string StartTime, string EndTime);
