@@ -64,7 +64,8 @@ else
     }
 }
 
-<p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Resource.Id">Request this resource</a></p>
+<p><a asp-controller="Bookings" asp-action="Create" asp-route-id="@Model.Resource.Id"
+      asp-route-date="@Model.Availability?.Date">Request this resource</a></p>
 
 @if (User.IsInRole("Admin"))
 {

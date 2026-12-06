@@ -8,11 +8,6 @@ namespace CampusResourceBooking.Api.Services;
 // Free and busy times of a resource for one Toronto day, using the same rules as booking creation.
 public sealed class ResourceAvailabilityService(BookingDbContext database, TimeProvider clock)
 {
-    private static readonly TimeZoneInfo Toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
-    private static readonly TimeOnly Opening = new(8, 0);
-    private static readonly TimeOnly Closing = new(20, 0);
-    private static readonly TimeSpan MinimumDuration = TimeSpan.FromMinutes(30);
-
     // Returns null when the resource is unknown or retired.
     public async Task<AvailabilityResponse?> GetAsync(int resourceId, DateOnly date, CancellationToken cancellationToken)
     {
@@ -38,7 +33,7 @@ public sealed class ResourceAvailabilityService(BookingDbContext database, TimeP
     private async Task<ILookup<int, (DateTimeOffset Start, DateTimeOffset End)>> GetApprovedAsync(
         List<int> resourceIds, DateOnly date, CancellationToken cancellationToken)
     {
-        var (openUtc, closeUtc) = (ToUtc(date, Opening), ToUtc(date, Closing));
+        var (openUtc, closeUtc) = CampusHoursUtc(date);
         var bookings = await database.Bookings.AsNoTracking()
             .Where(booking => resourceIds.Contains(booking.ResourceId) && booking.Status == BookingStatus.Approved
                 && booking.StartUtc < closeUtc && booking.EndUtc > openUtc)
@@ -50,13 +45,14 @@ public sealed class ResourceAvailabilityService(BookingDbContext database, TimeP
     public static AvailabilityResponse Compute(
         int resourceId, DateOnly date, IEnumerable<(DateTimeOffset Start, DateTimeOffset End)> approved, DateTimeOffset now)
     {
-        var (openUtc, closeUtc) = (ToUtc(date, Opening), ToUtc(date, Closing));
+        var (openUtc, closeUtc) = CampusHoursUtc(date);
 
         // Busy: approved bookings inside campus hours. Overlapping or back-to-back bookings form one interval.
         var busy = new List<(DateTimeOffset Start, DateTimeOffset End)>();
         foreach (var (start, end) in approved
             .Select(booking => (Start: Max(booking.Start, openUtc), End: Min(booking.End, closeUtc)))
             .Where(booking => booking.Start < booking.End)
+            .Select(booking => (Start: FloorMinute(booking.Start), End: CeilingMinute(booking.End)))
             .OrderBy(booking => booking.Start))
         {
             if (busy.Count > 0 && start <= busy[^1].End)
@@ -71,13 +67,11 @@ public sealed class ResourceAvailabilityService(BookingDbContext database, TimeP
 
         // Free: gaps of at least 30 minutes that start in the future. Bookings use whole minutes,
         // so the earliest start is the next minute after now.
-        var nextMinute = new DateTimeOffset(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMinute, TimeSpan.Zero)
-            .AddMinutes(1);
-        var cursor = Max(openUtc, nextMinute);
+        var cursor = now < closeUtc ? Max(openUtc, FloorMinute(now).AddMinutes(1)) : closeUtc;
         var free = new List<(DateTimeOffset Start, DateTimeOffset End)>();
         foreach (var (start, end) in busy.Append((closeUtc, closeUtc)))
         {
-            if (start - cursor >= MinimumDuration)
+            if (start - cursor >= BookingWindow.MinimumDuration)
             {
                 free.Add((cursor, start));
             }
@@ -89,14 +83,25 @@ public sealed class ResourceAvailabilityService(BookingDbContext database, TimeP
             free.ConvertAll(ToTorontoInterval), busy.ConvertAll(ToTorontoInterval));
     }
 
-    private static DateTimeOffset ToUtc(DateOnly date, TimeOnly time) =>
-        new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time), Toronto), TimeSpan.Zero);
+    // On the last representable day the nominal close may be outside the UTC storage range.
+    private static (DateTimeOffset Open, DateTimeOffset Close) CampusHoursUtc(DateOnly date) =>
+        (BookingWindow.ToUtc(date, BookingWindow.Opening), FloorMinute(BookingWindow.ToUtc(date, BookingWindow.Closing)));
+
+    private static DateTimeOffset FloorMinute(DateTimeOffset time) =>
+        new(time.UtcTicks - time.UtcTicks % TimeSpan.TicksPerMinute, TimeSpan.Zero);
+
+    // An occupied fraction of a minute rules out using that minute in a new booking.
+    private static DateTimeOffset CeilingMinute(DateTimeOffset time)
+    {
+        var floor = FloorMinute(time);
+        return time == floor ? floor : floor.AddMinutes(1);
+    }
 
     private static TimeInterval ToTorontoInterval((DateTimeOffset Start, DateTimeOffset End) interval) =>
         new(ToTorontoTime(interval.Start), ToTorontoTime(interval.End));
 
     private static string ToTorontoTime(DateTimeOffset utc) =>
-        TimeZoneInfo.ConvertTime(utc, Toronto).ToString("HH:mm", CultureInfo.InvariantCulture);
+        TimeZoneInfo.ConvertTime(utc, BookingWindow.Toronto).ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static DateTimeOffset Max(DateTimeOffset first, DateTimeOffset second) => first > second ? first : second;
 

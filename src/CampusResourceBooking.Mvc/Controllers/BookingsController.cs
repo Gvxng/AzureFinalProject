@@ -18,7 +18,7 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
     }
 
     [HttpGet]
-    public async Task<IActionResult> Create([FromRoute] int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Create([FromRoute] int id, [FromQuery] string? date, CancellationToken cancellationToken)
     {
         if (id <= 0)
         {
@@ -28,7 +28,12 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
         return resource is null
             ? await this.HandleApiFailureAsync(status)
-            : View(new BookingForm { ResourceId = resource.Id, ResourceName = resource.Name });
+            : View(new BookingForm
+            {
+                ResourceId = resource.Id,
+                ResourceName = resource.Name,
+                Date = TorontoDateAttribute.Parse(date) is not null ? date : null
+            });
     }
 
     [HttpPost]

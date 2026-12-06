@@ -116,15 +116,30 @@ jobs:
           form_token=$(read_form_token "$form_html")
           test -n "$form_token"
           submit_form() {
+            local start_time="$1" end_time="$2"
+            shift 2
             "${mvc_curl[@]}" --cookie "$cookies" --data-urlencode "Date=$booking_date" \
-              --data-urlencode 'StartTime=09:00' --data-urlencode 'EndTime=09:30' \
+              --data-urlencode "StartTime=$start_time" --data-urlencode "EndTime=$end_time" \
               --data-urlencode "__RequestVerificationToken=$form_token" "$form_url" "$@"
           }
-          test "$(submit_form --output /dev/null --write-out '%{http_code}')" = 302
+          test "$(submit_form 09:00 09:30 --output /dev/null --write-out '%{http_code}')" = 302
           history=$("${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Bookings")
           grep -F 'Study Room 4' <<< "$history" > /dev/null
           grep -F 'Pending' <<< "$history" > /dev/null
-          submit_form | grep -F 'A matching request is already pending.' > /dev/null
+          submit_form 09:00 09:30 | grep -F 'A matching request is already pending.' > /dev/null
+
+          # The same fixture exposes a free boundary and an overlapping interval through the MVC form.
+          details=$("${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Resources/Details/15?date=$booking_date")
+          grep -F '<li>08:00–09:00</li>' <<< "$details" > /dev/null
+          grep -F '<li>09:00–09:30</li>' <<< "$details" > /dev/null
+          form_url="$mvc_url/Bookings/Create/15?date=$booking_date"
+          form_html=$("${mvc_curl[@]}" --cookie "$cookies" --cookie-jar "$cookies" "$form_url")
+          grep -F "value=\"$booking_date\"" <<< "$form_html" > /dev/null
+          form_token=$(read_form_token "$form_html")
+          test -n "$form_token"
+          submit_form 08:45 09:15 | grep -Fi 'overlaps' > /dev/null
+          test "$(submit_form 08:30 09:00 --output /dev/null --write-out '%{http_code}')" = 302
+          echo 'MVC booking creation matched the displayed availability boundaries.'
 
           # The Admin weekly calendar shows that request and the approved reservations in Toronto time.
           calendar=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Admin.cookies" "$mvc_url/AdminCalendar?week=$booking_date")

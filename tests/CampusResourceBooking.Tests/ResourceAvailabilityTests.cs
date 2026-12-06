@@ -4,16 +4,20 @@ using System.Net.Http.Json;
 using CampusResourceBooking.Api.Data;
 using CampusResourceBooking.Api.Models;
 using CampusResourceBooking.Api.Services;
+using CampusResourceBooking.Mvc.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using MvcResourcesController = CampusResourceBooking.Mvc.Controllers.ResourcesController;
 
 namespace CampusResourceBooking.Tests;
 
 // Booking creation at the reported boundaries runs against SQL Server in verify-compose-api.py.
-public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixture<AuthApiFactory>, IAsyncLifetime
+public sealed class ResourceAvailabilityTests(AvailabilityApiFactory api) : IClassFixture<AvailabilityApiFactory>, IAsyncLifetime
 {
     private const int MemberIndex = 0;
     private const string Day = "2030-05-06"; // A Monday in EDT (UTC-4).
@@ -67,6 +71,16 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
 
         Assert.Equal(["09:00–10:00"], Format(result.Busy));
         Assert.Equal(["08:00–09:00", "10:00–20:00"], Format(result.Free));
+    }
+
+    [Fact]
+    public void FreeWindowDoesNotUseAnOccupiedFractionOfAMinute()
+    {
+        var result = ResourceAvailabilityService.Compute(1, Date,
+            [(Local(Date, 9, 0).AddSeconds(1), Local(Date, 9, 30).AddSeconds(1))], Local(Date, 7, 0));
+
+        Assert.Equal(["09:00–09:31"], Format(result.Busy));
+        Assert.Equal(["08:00–09:00", "09:31–20:00"], Format(result.Free));
     }
 
     [Theory]
@@ -155,10 +169,11 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
 
     [Theory]
     [InlineData("/api/resources?date=2030-5-6")]
-    [InlineData("/api/resources?date=1999-12-31")]
+    [InlineData("/api/resources?date=")]
+    [InlineData("/api/resources?date=%20")]
     [InlineData("/api/resources/2/availability")]
     [InlineData("/api/resources/2/availability?date=tomorrow")]
-    [InlineData("/api/resources/2/availability?date=2101-01-01")]
+    [InlineData("/api/resources/2/availability?date=2100-02-29")]
     public async Task InvalidDateReturnsValidationProblem(string path)
     {
         using var member = await api.CreateSignedInClientAsync(MemberIndex);
@@ -169,6 +184,21 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
         Assert.Equal("date", Assert.Single(problem!.Errors).Key);
+    }
+
+    [Theory]
+    [InlineData("2101-01-01", "20:00")]
+    [InlineData("9999-12-31", "18:59")]
+    public async Task AvailabilityAcceptsDatesBookingCreationCanUse(string date, string end)
+    {
+        using var member = await api.CreateSignedInClientAsync(MemberIndex);
+        var response = await member.GetFromJsonAsync<AvailabilityResponse>($"/api/resources/3/availability?date={date}");
+        var window = Assert.Single(response!.Free);
+
+        Assert.Equal(new TimeInterval("08:00", end), window);
+        Assert.NotNull(BookingWindow.Validate(date, window.StartTime, window.EndTime, AvailabilityApiFactory.Clock.GetUtcNow()).Window);
+        Assert.Contains(await member.GetFromJsonAsync<List<ResourceSummary>>($"/api/resources?date={date}") ?? [],
+            resource => resource.Id == 3);
     }
 
     [Fact]
@@ -200,17 +230,23 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
         Assert.Matches("<ul id=\"free-times\">\\s*<li>08:00–09:00</li>\\s*<li>10:00–20:00</li>\\s*</ul>", html);
         Assert.Matches("<ul id=\"busy-times\">\\s*<li>09:00–10:00</li>\\s*</ul>", html);
         Assert.Contains($"value=\"{Day}\"", html);
+        Assert.Contains($"href=\"/Bookings/Create/4?date={Day}\"", html);
+        Assert.Contains($"value=\"{Day}\"", await browser.GetStringAsync($"/Bookings/Create/4?date={Day}"));
         Assert.Contains("No free window of at least 30 minutes remains on this date.", full);
     }
 
     [Fact]
     public async Task DetailsPageDefaultsToTodayAndValidatesTheDate()
     {
-        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var mvc = AuthenticatedMvc.CreateFactory(api, services =>
+        {
+            services.AddControllersWithViews().AddControllersAsServices();
+            services.AddTransient(provider => new MvcResourcesController(
+                provider.GetRequiredService<BookingApiClient>(), AvailabilityApiFactory.Clock));
+        });
         using var browser = AuthenticatedMvc.CreateBrowser(mvc);
         await AuthenticatedMvc.SignInAsync(browser, api.Accounts[MemberIndex]);
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Toronto).DateTime)
-            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        const string today = "2030-05-05";
 
         var current = await browser.GetStringAsync("/Resources/Details/3");
         using var invalid = await browser.GetAsync("/Resources/Details/3?date=not-a-date");
@@ -218,7 +254,7 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
 
         Assert.Contains($"Times for {today} in Toronto time.", current);
         Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
-        Assert.Contains("Enter a valid date between 2000-01-01 and 2100-12-31.", invalidHtml);
+        Assert.Contains("Enter a valid date as YYYY-MM-DD.", invalidHtml);
         Assert.Contains($"Times for {today} in Toronto time.", invalidHtml);
     }
 
@@ -236,7 +272,7 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
         Assert.Contains($"18 active resource(s) found. Each has a free window of at least 30 minutes on {Day}", html);
         Assert.DoesNotContain($"/Resources/Details/1?date={Day}", html);
         Assert.Contains($"/Resources/Details/2?date={Day}", html);
-        Assert.Contains("Enter a valid date between 2000-01-01 and 2100-12-31.", invalid);
+        Assert.Contains("Enter a valid date as YYYY-MM-DD.", invalid);
         Assert.Contains("No active resources match your search with a free window of at least 30 minutes on 2020-01-06.", past);
     }
 
@@ -255,5 +291,22 @@ public sealed class ResourceAvailabilityTests(AuthApiFactory api) : IClassFixtur
     private sealed class FrozenClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+}
+
+public sealed class AvailabilityApiFactory : AuthApiFactory
+{
+    internal static TimeProvider Clock { get; } = new AvailabilityClock();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services => services.AddScoped(provider =>
+            new ResourceAvailabilityService(provider.GetRequiredService<BookingDbContext>(), Clock)));
+    }
+
+    private sealed class AvailabilityClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2030, 5, 6, 3, 59, 59, TimeSpan.Zero);
     }
 }

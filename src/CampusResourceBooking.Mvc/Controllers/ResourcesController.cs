@@ -51,7 +51,7 @@ public sealed class ResourcesController(BookingApiClient bookingApi, TimeProvide
 
     // GET /Resources/Details/12?date=2026-12-07 shows the free and busy times of that Toronto day (today by default).
     [HttpGet]
-    public async Task<IActionResult> Details(int id, ResourceDetailsViewModel model, CancellationToken cancellationToken)
+    public async Task<IActionResult> Details([FromRoute] int id, ResourceDetailsViewModel model, CancellationToken cancellationToken)
     {
         var (status, resource) = await bookingApi.GetResourceAsync(id, cancellationToken);
         if (resource is null)
@@ -61,7 +61,7 @@ public sealed class ResourcesController(BookingApiClient bookingApi, TimeProvide
 
         model.Resource = resource;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Toronto).DateTime);
-        var date = (ModelState.IsValid ? AvailabilityDateAttribute.Parse(model.Date) : null) ?? today;
+        var date = (ModelState.IsValid ? TorontoDateAttribute.Parse(model.Date) : null) ?? today;
         if (ModelState.IsValid)
         {
             model.Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -75,6 +75,11 @@ public sealed class ResourcesController(BookingApiClient bookingApi, TimeProvide
 
         // On an API failure the details still appear, with a message instead of the times.
         model.Availability = availability;
+        if (availability is null && (int)availabilityStatus >= 500)
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        }
+
         return View(model);
     }
 }

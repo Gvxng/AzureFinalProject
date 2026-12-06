@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
@@ -10,22 +9,10 @@ public sealed record ResourceAvailability(int ResourceId, string Date, List<Time
 
 public sealed record TimeInterval(string StartTime, string EndTime);
 
-// Accepts an empty value or a YYYY-MM-DD date in the range the API accepts.
-internal sealed class AvailabilityDateAttribute : ValidationAttribute
-{
-    public const string Message = "Enter a valid date between 2000-01-01 and 2100-12-31.";
-
-    internal static DateOnly? Parse(string? value) =>
-        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-        && date >= new DateOnly(2000, 1, 1) && date <= new DateOnly(2100, 12, 31) ? date : null;
-
-    public override bool IsValid(object? value) => value is null || Parse(value as string).HasValue;
-}
-
 public sealed class ResourceDetailsViewModel
 {
     [Display(Name = "Date")]
-    [AvailabilityDate(ErrorMessage = AvailabilityDateAttribute.Message)]
+    [TorontoDate(ErrorMessage = TorontoDateAttribute.Message)]
     public string? Date { get; set; }
 
     // Filled by the controller. ValidateNever: a non-nullable property would otherwise count as required.
@@ -83,7 +70,7 @@ public sealed class ResourceCatalogViewModel
     public int? Category { get; set; }
 
     [Display(Name = "Available on")]
-    [AvailabilityDate(ErrorMessage = AvailabilityDateAttribute.Message)]
+    [TorontoDate(ErrorMessage = TorontoDateAttribute.Message)]
     public string? Date { get; set; }
 
     // Filled by the controller from the API, never from the request.
