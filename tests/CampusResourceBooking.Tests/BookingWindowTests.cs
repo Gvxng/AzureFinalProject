@@ -37,6 +37,8 @@ public class BookingWindowTests
     [InlineData(30, 60, BookingStatus.Approved, false)]
     [InlineData(120, 150, BookingStatus.Approved, false)]
     [InlineData(45, 75, BookingStatus.Approved, true)]
+    [InlineData(30, 150, BookingStatus.Approved, true)]
+    [InlineData(75, 105, BookingStatus.Approved, true)]
     [InlineData(60, 120, BookingStatus.Approved, true)]
     [InlineData(60, 120, BookingStatus.Pending, false)]
     public void OnlyApprovedIntervalsWithTimeInCommonConflict(
