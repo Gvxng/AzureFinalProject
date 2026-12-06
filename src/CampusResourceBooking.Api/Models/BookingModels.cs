@@ -20,7 +20,11 @@ public sealed record BookingResponse(
     string ResourceName,
     DateTime StartUtc,
     DateTime EndUtc,
-    string Status);
+    string Status)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OwnerAction { get; init; }
+}
 
 public sealed record AdminBookingResponse(
     int Id, int ResourceId, string ResourceName, DateTime StartUtc, DateTime EndUtc, string Status, string OwnerId);

@@ -138,7 +138,7 @@ public sealed class BookingCancellationTests(AuthApiFactory api) : IClassFixture
         Assert.Contains($"action=\"/Bookings/Cancel/{ApprovedId}\"", html);
         Assert.Contains($"aria-label=\"Cancel booking {ApprovedId}\"", html);
         Assert.DoesNotContain($"/Bookings/Cancel/{ClosingId}", html);
-        Assert.Contains("Cancellation closed 60 minutes before the start.", html);
+        Assert.Contains("The cancellation window is closed.", html);
         Assert.DoesNotContain($"/Bookings/Cancel/{RejectedId}", html);
         Assert.DoesNotContain($"booking-{OtherOwnerId}", html);
     }
@@ -180,6 +180,24 @@ public sealed class BookingCancellationTests(AuthApiFactory api) : IClassFixture
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("/Account/AccessDenied", response.Headers.Location!.OriginalString);
         Assert.Equal(BookingStatus.Pending, await GetStoredStatusAsync(OtherOwnerId));
+    }
+
+    [Fact]
+    public async Task AnUnavailableHistoryShowsHowToCheckTheCurrentStatus()
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api, services => services.AddHttpClient("BookingApi")
+            .ConfigurePrimaryHttpMessageHandler(() => new CancelResponseHandler(
+                api.Server.CreateHandler(), HttpStatusCode.ServiceUnavailable, null, null, historyUnavailable: true)));
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[OwnerIndex]);
+
+        using var response = await PostCancelAsync(browser, ApprovedId.ToString());
+        using var history = await browser.GetAsync(response.Headers.Location);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, history.StatusCode);
+        var html = await history.Content.ReadAsStringAsync();
+        Assert.Contains("Reload My Bookings to check the current status before retrying a booking action.", html);
+        Assert.DoesNotContain("/Bookings/Cancel/", html);
     }
 
     [Fact]
@@ -230,15 +248,24 @@ public sealed class BookingCancellationTests(AuthApiFactory api) : IClassFixture
 
     // Stands in for the API's DELETE answer. Other requests, such as My Bookings, reach the real API.
     private sealed class CancelResponseHandler(
-        HttpMessageHandler inner, HttpStatusCode status, string? title, string? currentStatus) : DelegatingHandler(inner)
+        HttpMessageHandler inner, HttpStatusCode status, string? title, string? currentStatus,
+        bool historyUnavailable = false) : DelegatingHandler(inner)
     {
+        private bool cancellationSubmitted;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Method != HttpMethod.Delete)
             {
+                if (historyUnavailable && cancellationSubmitted && request.RequestUri?.AbsolutePath == "/api/bookings/mine")
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                }
+
                 return base.SendAsync(request, cancellationToken);
             }
 
+            cancellationSubmitted = true;
             var response = new HttpResponseMessage(status);
             if (status == HttpStatusCode.Conflict)
             {

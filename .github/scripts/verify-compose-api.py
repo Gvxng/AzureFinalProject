@@ -33,8 +33,7 @@ def exchange(path, *, token=None, body=None, method=None, base_url=API_URL):
             return response.status, None
         if response.status >= 400:
             assert response.headers.get_content_type() == "application/problem+json"
-        body = response.read()
-        return response.status, json.loads(body) if body else None
+        return response.status, json.load(response)
 
 
 def request(path, expected, **kwargs):
@@ -148,8 +147,17 @@ def verify_lock_timeout(token, admin):
 
 
 def race_request_and_retirement(resource_id, member, admin, retirement_first):
+    booking = booking_payload(resource_id) | {"date": (datetime.date.today() + datetime.timedelta(days=60)).isoformat()}
+    calls = [("/api/bookings", {"token": member, "body": booking}),
+             (f"/api/admin/resources/{resource_id}", {"token": admin, "method": "DELETE"})]
+    if retirement_first:
+        calls.reverse()
+    return race_resource_writes(resource_id, calls)
+
+
+def race_resource_writes(resource_id, calls):
     key = f"CampusResourceBooking:Resource:{resource_id}"
-    workstation = f"booking-retirement-{secrets.token_hex(8)}"
+    workstation = f"booking-race-{secrets.token_hex(8)}"
     waiters = f"""SELECT COUNT(*)
         FROM sys.dm_tran_locks AS waiter
         WHERE waiter.resource_database_id = DB_ID()
@@ -164,13 +172,6 @@ def race_request_and_retirement(resource_id, member, admin, retirement_first):
                     AND holder.resource_description = waiter.resource_description
                     AND holder.request_status = 'GRANT'
             )"""
-    retirement = f"/api/admin/resources/{resource_id}"
-    booking = booking_payload(resource_id) | {"date": (datetime.date.today() + datetime.timedelta(days=60)).isoformat()}
-    calls = [("/api/bookings", {"token": member, "body": booking}),
-             (retirement, {"token": admin, "method": "DELETE"})]
-    if retirement_first:
-        calls.reverse()
-
     # Queue both HTTP calls on the same held SQL lock and control which enters the queue first.
     with subprocess.Popen(sql_command(f"""
         BEGIN TRANSACTION;
@@ -385,37 +386,19 @@ def verify_cancellation(member, other_member, admin, owner_id):
     # A cancelled booking no longer reserves its time.
     approve(create(other_member, booking_payload(2), 201)["id"], 200)
 
-    # 45 minutes before the start, approval first: the cancellation window has closed.
-    first = insert_booking(owner_id, 3, 45)
-    approve(first, 200)
-    late = cancel(first, 409)
-    assert late["currentStatus"] == "Approved" and "60 minutes" in late["title"]
-    assert stored(first) == "Approved"
-
-    # 45 minutes before the start, withdrawal first: the Admin can no longer approve it.
-    second = insert_booking(owner_id, 4, 45)
-    cancel(second, 204)
-    assert approve(second, 409)["currentStatus"] == "Cancelled"
-    assert stored(second) == "Cancelled"
-
-    # Both at once: the resource lock serializes them, and the stored status matches the winner.
-    race = insert_booking(owner_id, 5, 45)
-    start_line = threading.Barrier(2, timeout=10)
-
-    def send(path, token, method):
-        start_line.wait()
-        return exchange(path, token=token, method=method)
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
-        withdrawal = workers.submit(send, f"/api/bookings/{race}", member, "DELETE")
-        approval = workers.submit(send, f"/api/admin/bookings/{race}/approve", admin, "POST")
-        (withdraw_status, withdraw_body), (approve_status, approve_body) = withdrawal.result(), approval.result()
-    if withdraw_status == 204:
-        assert approve_status == 409 and approve_body["currentStatus"] == "Cancelled"
-        assert stored(race) == "Cancelled"
-    else:
-        assert (withdraw_status, approve_status) == (409, 200), (withdraw_status, approve_status)
-        assert withdraw_body["currentStatus"] == "Approved" and stored(race) == "Approved"
+    # Queue both requests before the fixture releases the lock, once in each order.
+    for resource_id, withdrawal_first in ((3, False), (4, True)):
+        booking_id = insert_booking(owner_id, resource_id, 45)
+        withdrawal = (f"/api/bookings/{booking_id}", {"token": member, "method": "DELETE"})
+        approval = (f"/api/admin/bookings/{booking_id}/approve", {"token": admin, "method": "POST"})
+        ordered = [withdrawal, approval] if withdrawal_first else [approval, withdrawal]
+        (winner_status, _), (loser_status, problem) = race_resource_writes(resource_id, ordered)
+        expected_status = "Cancelled" if withdrawal_first else "Approved"
+        assert (winner_status, loser_status) == (204 if withdrawal_first else 200, 409)
+        assert problem["currentStatus"] == expected_status
+        if not withdrawal_first:
+            assert "60 minutes" in problem["title"]
+        assert stored(booking_id) == expected_status
 
     # A Pending request that has started shows Expired and keeps its stored Pending status.
     expired = insert_booking(owner_id, 6, -1)

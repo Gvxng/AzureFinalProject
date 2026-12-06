@@ -47,21 +47,16 @@ else
                 <td>@end.ToString("HH:mm", CultureInfo.InvariantCulture)</td>
                 <td>@booking.Status</td>
                 <td>
-                    @if (booking.CanWithdrawAt(now))
+                    @if (booking.OwnerAction is "Withdraw" or "Cancel")
                     {
+                        var actionLabel = booking.OwnerAction == "Withdraw" ? $"Withdraw request {booking.Id}" : $"Cancel booking {booking.Id}";
                         <form asp-action="Cancel" asp-route-id="@booking.Id" method="post">
-                            <button type="submit" aria-label="Withdraw request @booking.Id">Withdraw</button>
+                            <button type="submit" aria-label="@actionLabel">@booking.OwnerAction</button>
                         </form>
                     }
-                    else if (booking.CanCancelAt(now))
+                    else if (booking.Status == "Approved" && booking.StartUtc > now)
                     {
-                        <form asp-action="Cancel" asp-route-id="@booking.Id" method="post">
-                            <button type="submit" aria-label="Cancel booking @booking.Id">Cancel</button>
-                        </form>
-                    }
-                    else if (booking.CancellationClosedAt(now))
-                    {
-                        <span>Cancellation closed 60 minutes before the start.</span>
+                        <span>The cancellation window is closed.</span>
                     }
                 </td>
             </tr>

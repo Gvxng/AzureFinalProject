@@ -99,23 +99,23 @@ public sealed class BookingService(BookingDbContext database, TimeProvider clock
     public async Task<BookingCancellationResult> CancelAsync(
         int id, string ownerId, CancellationToken cancellationToken)
     {
-        // The owner and resource of a booking never change, so check them before taking the lock.
-        var target = await database.Bookings.AsNoTracking()
-            .Where(booking => booking.Id == id)
-            .Select(booking => new { booking.ResourceId, booking.OwnerId })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (target is null)
-        {
-            return new(BookingCancellationStatus.NotFound);
-        }
-
-        if (target.OwnerId != ownerId)
-        {
-            return new(BookingCancellationStatus.Forbidden);
-        }
-
         try
         {
+            // The owner and resource of a booking never change, so check them before taking the lock.
+            var target = await database.Bookings.AsNoTracking()
+                .Where(booking => booking.Id == id)
+                .Select(booking => new { booking.ResourceId, booking.OwnerId })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (target is null)
+            {
+                return new(BookingCancellationStatus.NotFound);
+            }
+
+            if (target.OwnerId != ownerId)
+            {
+                return new(BookingCancellationStatus.Forbidden);
+            }
+
             await using var transaction = await database.Database.BeginTransactionAsync(
                 IsolationLevel.ReadCommitted, cancellationToken);
             if (!await ResourceWriteLock.TryAcquireAsync(transaction, target.ResourceId, cancellationToken))
@@ -124,8 +124,8 @@ public sealed class BookingService(BookingDbContext database, TimeProvider clock
             }
 
             // Re-read the booking and the clock after the lock, because an Admin may have just decided it.
-            var now = clock.GetUtcNow();
             var booking = await database.Bookings.SingleAsync(candidate => candidate.Id == id, cancellationToken);
+            var now = clock.GetUtcNow();
             if (!Booking.CanBeCancelledAt(booking.Status, booking.StartUtc, now))
             {
                 return new(BookingCancellationStatus.Ineligible,
@@ -147,7 +147,10 @@ public sealed class BookingService(BookingDbContext database, TimeProvider clock
         int id, int resourceId, string resourceName, DateTimeOffset startUtc, DateTimeOffset endUtc,
         BookingStatus status, DateTimeOffset now) =>
         new(id, resourceId, resourceName, startUtc.UtcDateTime, endUtc.UtcDateTime,
-            Booking.EffectiveStatusAt(status, startUtc, now));
+            Booking.EffectiveStatusAt(status, startUtc, now))
+        {
+            OwnerAction = Booking.OwnerActionAt(status, startUtc, now)
+        };
 }
 
 public sealed record BookingCreation(

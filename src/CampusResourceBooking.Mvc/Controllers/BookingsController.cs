@@ -15,6 +15,13 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var (status, bookings) = await bookingApi.GetMyBookingsAsync(cancellationToken);
+        if (bookings is null && (int)status >= 500)
+        {
+            var unavailable = View("Unavailable");
+            unavailable.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return unavailable;
+        }
+
         return bookings is null ? await this.HandleApiFailureAsync(status) : View(bookings);
     }
 
@@ -73,22 +80,23 @@ public sealed class BookingsController(BookingApiClient bookingApi, ILogger<Book
     }
 
     [HttpPost]
-    public async Task<IActionResult> Cancel([FromRoute, Range(1, int.MaxValue)] int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Cancel([FromRoute, Required, Range(1, int.MaxValue)] int? id, CancellationToken cancellationToken)
     {
-        if (!ModelState.IsValid)
+        if (!ModelState.IsValid || id is not int bookingId)
         {
             return ShowMessage("Choose a valid booking from My Bookings.");
         }
 
-        var (status, problem) = await bookingApi.CancelBookingAsync(id, cancellationToken);
+        var (status, problem) = await bookingApi.CancelBookingAsync(bookingId, cancellationToken);
         if ((int)status >= 500)
         {
-            return ShowMessage($"The booking service is temporarily unavailable. Check the status of booking #{id} below before trying again.");
+            return ShowMessage($"The booking service is temporarily unavailable. Check the status of booking #{bookingId} below before trying again.");
         }
 
         return status switch
         {
-            HttpStatusCode.NoContent => ShowMessage($"Booking #{id} is now Cancelled."),
+            HttpStatusCode.NoContent => ShowMessage($"Booking #{bookingId} is now Cancelled."),
+            HttpStatusCode.NotFound => ShowMessage("This booking is no longer available. Check My Bookings for its current status."),
             HttpStatusCode.Conflict => ShowMessage(
                 (problem?.Title ?? "This booking can no longer be withdrawn or cancelled.") +
                 (problem?.CurrentStatus is string currentStatus ? $" Current status is {currentStatus}." : "")),
