@@ -47,39 +47,48 @@ public sealed class BookingApiClient(HttpClient httpClient, IHttpContextAccessor
     // Admin: POST /api/admin/resources returns 201 with the created resource detail.
     public Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> CreateResourceAsync(
         ResourceForm form, CancellationToken cancellationToken) =>
-        WriteResourceAsync(HttpMethod.Post, "/api/admin/resources", form, cancellationToken);
+        WriteResourceAsync(HttpMethod.Post, "Create", null, form, cancellationToken);
 
     // Admin: PUT /api/admin/resources/{id} returns 200 with the updated resource detail.
     public Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> UpdateResourceAsync(
         int id, ResourceForm form, CancellationToken cancellationToken) =>
-        WriteResourceAsync(HttpMethod.Put, $"/api/admin/resources/{id}", form, cancellationToken);
+        WriteResourceAsync(HttpMethod.Put, "Edit", id, form, cancellationToken);
+
+    public async Task<(HttpStatusCode Status, ApiProblem? Problem)> RetireResourceAsync(
+        int id, CancellationToken cancellationToken)
+    {
+        var (status, _, problem) = await WriteResourceAsync(HttpMethod.Delete, "Retire", id, null, cancellationToken);
+        return (status, problem);
+    }
 
     private async Task<(HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem)> WriteResourceAsync(
-        HttpMethod method, string path, ResourceForm form, CancellationToken cancellationToken)
+        HttpMethod method, string operation, int? id, ResourceForm? form, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, path)
+        var path = id is int resourceId ? $"/api/admin/resources/{resourceId}" : "/api/admin/resources";
+        using var request = new HttpRequestMessage(method, path);
+        if (form is not null)
         {
-            Content = JsonContent.Create(new { form.Name, form.CategoryId, Description = form.Description ?? "" })
-        };
+            request.Content = JsonContent.Create(new { form.Name, form.CategoryId, Description = form.Description ?? "" });
+        }
+
         using var response = await SendWithTokenAsync(request, cancellationToken);
         var status = response?.StatusCode ?? HttpStatusCode.ServiceUnavailable;
-        var operation = method == HttpMethod.Post ? "Create" : "Edit";
         try
         {
             (HttpStatusCode Status, ResourceDetail? Resource, ApiProblem? Problem) outcome = status switch
             {
                 HttpStatusCode.OK or HttpStatusCode.Created =>
                     (status, await response!.Content.ReadFromJsonAsync<ResourceDetail>(cancellationToken), null),
-                HttpStatusCode.BadRequest or HttpStatusCode.Conflict =>
-                    (status, null, await response!.Content.ReadFromJsonAsync<ApiProblem>(cancellationToken)),
+                HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable when response is not null =>
+                    (status, null, await response.Content.ReadFromJsonAsync<ApiProblem>(cancellationToken)),
                 _ => (status, null, null)
             };
-            LogResourceOutcome(operation, UpstreamOutcome(response), outcome.Resource?.Id ?? form.Id, status);
+            LogResourceOutcome(operation, UpstreamOutcome(response), outcome.Resource?.Id ?? id, status);
             return outcome;
         }
         catch (JsonException)
         {
-            LogResourceOutcome(operation, "InvalidResponse", form.Id, HttpStatusCode.ServiceUnavailable);
+            LogResourceOutcome(operation, "InvalidResponse", id, HttpStatusCode.ServiceUnavailable);
             return (HttpStatusCode.ServiceUnavailable, null, null);
         }
     }

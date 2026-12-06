@@ -74,6 +74,7 @@ namespace CampusResourceBooking.Api.Data.Migrations
                         .HasColumnType("nvarchar(500)");
 
                     b.Property<bool>("IsRetired")
+                        .IsConcurrencyToken()
                         .HasColumnType("bit");
 
                     b.Property<string>("Name")

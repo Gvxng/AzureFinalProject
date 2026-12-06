@@ -109,6 +109,7 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
     [Theory]
     [InlineData("/AdminResources/Create")]
     [InlineData("/AdminResources/Edit/1")]
+    [InlineData("/AdminResources/Retire/1")]
     public async Task MemberCannotOpenTheAdminForms(string path)
     {
         using var mvc = AuthenticatedMvc.CreateFactory(api);
@@ -121,6 +122,88 @@ public sealed class AdminResourceMvcTests(AuthApiFactory api) : IClassFixture<Au
         Assert.Contains("/Account/AccessDenied", response.Headers.Location!.OriginalString);
         Assert.DoesNotContain("Add a resource", await browser.GetStringAsync("/Resources"));
         Assert.DoesNotContain("Edit this resource", await browser.GetStringAsync("/Resources/Details/1"));
+        Assert.DoesNotContain("Retire this resource", await browser.GetStringAsync("/Resources/Details/1"));
+    }
+
+    [Fact]
+    public async Task AdminRetirementRequiresPostAndAntiforgery()
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+        var path = "/AdminResources/Retire/1";
+
+        Assert.Contains("Retire resource", await browser.GetStringAsync(path));
+        Assert.NotEmpty(await AuthenticatedMvc.GetAntiforgeryTokenAsync(browser, path));
+        using var response = await browser.PostAsync(path, null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var active = await browser.GetAsync("/Resources/Details/1");
+        Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/0")]
+    [InlineData("/-1")]
+    [InlineData("/abc")]
+    [InlineData("/2147483648")]
+    public async Task InvalidRetirementIdShowsAnActionableBadRequest(string suffix)
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api);
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+        var path = "/AdminResources/Retire" + suffix;
+        var token = await AuthenticatedMvc.GetAntiforgeryTokenAsync(browser, "/AdminResources/Retire/1");
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["id"] = "1"
+        });
+
+        using var get = await browser.GetAsync(path);
+        using var post = await browser.PostAsync(path, form);
+
+        foreach (var response in new[] { get, post })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.Contains("Choose a valid resource from the catalog to retire.", html);
+            Assert.Contains("Back to the catalog", html);
+            Assert.DoesNotContain("Check resource details", html);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict, """{"title":"A future pending booking still needs review for this resource."}""",
+        HttpStatusCode.Conflict, "A future pending booking still needs review for this resource.")]
+    [InlineData(HttpStatusCode.Conflict, "Malformed response",
+        HttpStatusCode.ServiceUnavailable, "Retirement could not be confirmed. Check the catalog before trying again.")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, """{"title":"Resource retirement is temporarily unavailable. Try again shortly.","retryable":true}""",
+        HttpStatusCode.ServiceUnavailable, "Resource retirement is temporarily unavailable. Try again shortly.")]
+    public async Task RetirementFailureShowsAnActionableMessage(HttpStatusCode apiStatus, string body,
+        HttpStatusCode expectedStatus, string expectedMessage)
+    {
+        using var mvc = AuthenticatedMvc.CreateFactory(api, services => services.AddHttpClient("BookingApi")
+            .ConfigurePrimaryHttpMessageHandler(() => new RetirementResponseHandler(api.Server.CreateHandler(), apiStatus, body)));
+        using var browser = AuthenticatedMvc.CreateBrowser(mvc);
+        await AuthenticatedMvc.SignInAsync(browser, api.Accounts[AdminIndex]);
+
+        using var response = await PostFormAsync(browser, "/AdminResources/Retire/1", new());
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains(expectedMessage, html);
+        Assert.Contains("href=\"/Resources/Details/1\">Check resource details", html);
+    }
+
+    private sealed class RetirementResponseHandler(HttpMessageHandler inner, HttpStatusCode status, string body)
+        : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.Method == HttpMethod.Delete && request.RequestUri?.AbsolutePath == "/api/admin/resources/1"
+                ? Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) })
+                : base.SendAsync(request, cancellationToken);
     }
 
     [Theory]
