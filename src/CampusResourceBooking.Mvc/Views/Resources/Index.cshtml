@@ -55,7 +55,8 @@ else if (Model.Resources.Count == 0)
 }
 else
 {
-    <p class="result-count" role="status">@Model.Resources.Count active resource(s) found.@(Model.Date is null ? "" : $" Each has a free window of at least 30 minutes on {Model.Date} between 08:00 and 20:00 Toronto time.")</p>
+    var resultLabel = Model.Resources.Count == 1 ? "active resource found" : "active resources found";
+    <p class="result-count" role="status">@Model.Resources.Count @(resultLabel).@(Model.Date is null ? "" : $" Each has a free window of at least 30 minutes on {Model.Date} between 08:00 and 20:00 Toronto time.")</p>
     <ul class="resource-grid" aria-label="Matching resources" role="list">
         @foreach (var resource in Model.Resources)
         {

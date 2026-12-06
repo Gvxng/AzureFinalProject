@@ -86,7 +86,7 @@ jobs:
             "${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Account/$role" \
               | grep -F "<h1>$role access</h1>" > /dev/null
             "${mvc_curl[@]}" --cookie "$cookies" "$mvc_url/Resources" \
-              | grep -F '20 active resource(s) found.' > /dev/null
+              | grep -F '20 active resources found.' > /dev/null
           }
 
           verify_sign_in Member "$BOOKING_MEMBER_1_EMAIL" "$BOOKING_MEMBER_1_PASSWORD"
@@ -102,7 +102,7 @@ jobs:
           grep -F '<li>08:00–20:00</li>' <<< "$details" > /dev/null
           grep -F 'No free window of at least 30 minutes remains on this date.' <<< "$details" > /dev/null
           available=$("${mvc_curl[@]}" --cookie "$RUNNER_TEMP/booking-Member.cookies" "$mvc_url/Resources?date=$booking_date")
-          grep -F 'active resource(s) found. Each has a free window of at least 30 minutes' <<< "$available" > /dev/null
+          grep -F 'active resources found. Each has a free window of at least 30 minutes' <<< "$available" > /dev/null
           if grep -Fq "/Resources/Details/14?date=$booking_date" <<< "$available"; then
             echo '::error::A fully booked resource still appears in the MVC date filter.'
             exit 1

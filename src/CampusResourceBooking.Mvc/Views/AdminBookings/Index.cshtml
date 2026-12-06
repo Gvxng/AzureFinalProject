@@ -30,7 +30,8 @@ else if (bookings.Count == 0)
 }
 else
 {
-    <div class="surface table-surface table-scroll" tabindex="0" role="region" aria-label="Pending bookings">
+    <p class="scroll-hint" id="review-scroll">Scroll the table to see the decision buttons.</p>
+    <div class="surface table-surface table-scroll" tabindex="0" role="region" aria-label="Pending bookings" aria-describedby="review-scroll">
         <table>
             <caption>Pending bookings in Toronto time</caption>
             <thead>

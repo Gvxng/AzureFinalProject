@@ -14,7 +14,7 @@ public sealed class ResourceCatalogMvcTests(AuthApiFactory api) : IClassFixture<
 
         var html = await browser.GetStringAsync("/Resources?search=room&category=2");
 
-        Assert.Contains("4 active resource(s) found.", html);
+        Assert.Contains("4 active resources found.", html);
         Assert.Contains("Study Room 1", html);
         Assert.DoesNotContain("Classroom A-101", html);
         Assert.Contains("value=\"room\"", html);

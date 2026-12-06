@@ -98,7 +98,7 @@ public sealed class ResourceAvailabilityTests(AvailabilityApiFactory api) : ICla
         var invalid = await browser.GetStringAsync("/Resources?date=2030-02-30");
         var past = await browser.GetStringAsync("/Resources?date=2020-01-06");
 
-        Assert.Contains($"18 active resource(s) found. Each has a free window of at least 30 minutes on {Day}", html);
+        Assert.Contains($"18 active resources found. Each has a free window of at least 30 minutes on {Day}", html);
         Assert.DoesNotContain($"/Resources/Details/1?date={Day}", html);
         Assert.Contains($"/Resources/Details/2?date={Day}", html);
         Assert.Contains("Enter a valid date as YYYY-MM-DD.", invalid);
