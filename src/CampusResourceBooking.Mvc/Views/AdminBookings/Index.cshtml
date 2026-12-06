@@ -1,9 +1,7 @@
-@using System.Globalization
 @model CampusResourceBooking.Mvc.Models.AdminBookingQueue
 
 @{
     ViewData["Title"] = "Review bookings";
-    var toronto = TimeZoneInfo.FindSystemTimeZoneById("America/Toronto");
 }
 
 <header class="page-heading">
@@ -44,15 +42,10 @@ else
             <tbody role="rowgroup">
             @foreach (var booking in bookings)
             {
-                var start = TimeZoneInfo.ConvertTime(booking.StartUtc, toronto);
-                var end = TimeZoneInfo.ConvertTime(booking.EndUtc, toronto);
                 <tr role="row">
                     <th class="request-id" role="rowheader" scope="row">#@booking.Id</th>
                     <td class="booking-resource" role="cell">@booking.ResourceName</td>
-                    <td class="booking-schedule" role="cell">
-                        <span>@start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</span>
-                        <span>@start.ToString("HH:mm", CultureInfo.InvariantCulture)–@end.ToString("HH:mm", CultureInfo.InvariantCulture)</span>
-                    </td>
+                    <partial name="_BookingScheduleCell" model="booking" />
                     <td class="booking-actions" role="cell">
                         <div class="actions">
                             <form asp-action="Approve" asp-route-id="@booking.Id" method="post">
