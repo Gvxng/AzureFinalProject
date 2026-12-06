@@ -8,7 +8,7 @@ Members will be able to browse the catalog, check availability, request a time, 
 
 The current build runs MVC, WebAPI, and SQL Server together. Its home page checks API and database readiness. The MVC sign-in flow verifies configured Member and Admin accounts through the API and opens role-authorized pages. Signed-in users open **Catalog** to browse the 20 seeded resources, filter them by name and category, and view details. Admins use **Add a resource** in the catalog and **Edit this resource** or **Retire this resource** on a details page. Retirement removes an eligible resource from the catalog and preserves its booking history.
 
-In **My Bookings**, the owner selects **Withdraw** for a pending request before its start or **Cancel** for an approved booking at least 60 minutes before its start. Both actions change the status to **Cancelled** and free the time. After the deadline, the page explains why the action is refused and shows the current status.
+In **My Bookings**, the owner selects **Withdraw** for a pending request before its start or **Cancel** for an approved booking at least 60 minutes before its start. Both actions change the status to **Cancelled**. Cancelling an approved booking releases its reserved time. After the deadline, the page explains why the action is refused and shows the current status.
 
 The catalog migration seeds eight classrooms, four study rooms, two labs, four projectors, and two audiovisual kits. Running `--initialize` again applies only pending migrations, so it keeps existing resources, their edits, and their retirement status.
 
